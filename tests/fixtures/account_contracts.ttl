@@ -1,0 +1,46 @@
+@prefix c:   <https://example.org/onto#> .
+@prefix tq:  <https://arango.ai/ns/ontology-query-templates#> .
+@prefix sh:  <http://www.w3.org/ns/shacl#> .
+@prefix skos: <http://www.w3.org/2004/02/skos/core#> .
+@prefix xsd: <http://www.w3.org/2001/XMLSchema#> .
+@prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .
+@prefix owl: <http://www.w3.org/2002/07/owl#> .
+
+c:Account a owl:Class .
+c:Contract a owl:Class .
+c:Account rdfs:subClassOf c:Party .
+c:Party a owl:Class .
+
+c:name a owl:DatatypeProperty ; rdfs:domain c:Account ; rdfs:range xsd:string .
+c:account a owl:ObjectProperty ; rdfs:domain c:Contract ; rdfs:range c:Account .
+c:startDate a owl:DatatypeProperty ; rdfs:domain c:Contract ; rdfs:range xsd:date .
+c:value a owl:DatatypeProperty ; rdfs:domain c:Contract ; rdfs:range xsd:decimal .
+
+c:Account tq:template tq:accountContracts .
+c:Account tq:template tq:accountByName .
+
+tq:accountByName
+    a tq:QueryTemplate ;
+    sh:description "Find an account by name." ;
+    sh:parameter [ sh:path tq:name ; sh:datatype xsd:string ] ;
+    tq:returns [ tq:var "account" ; sh:class c:Account ] ;
+    skos:example "Which account is named Northwind?" ;
+    sh:select """
+      SELECT ?account WHERE {
+        ?account a c:Account ; c:name $name .
+      }
+    """ .
+
+tq:accountContracts
+    a tq:QueryTemplate ;
+    sh:description "Given an account, return its contracts with start date and value." ;
+    sh:parameter [ sh:path tq:account ; sh:class c:Account ] ;
+    tq:returns [ tq:var "contract" ; sh:class c:Contract ] ,
+               [ tq:var "start" ; sh:datatype xsd:date ] ;
+    skos:example "What contracts does Northwind have?" ;
+    sh:select """
+      SELECT ?contract ?start ?value WHERE {
+        ?contract a c:Contract ; c:account $account ;
+                  c:startDate ?start ; c:value ?value .
+      }
+    """ .

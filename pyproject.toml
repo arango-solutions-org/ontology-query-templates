@@ -1,0 +1,82 @@
+[build-system]
+# Pinned below 1.32: that release emits Metadata-Version 2.5, which twine
+# rejects. Lift the pin once twine and PyPI accept 2.5.
+requires = ["hatchling<1.32"]
+build-backend = "hatchling.build"
+
+[project]
+name = "ontology-query-templates"
+dynamic = ["version"]
+description = "Checked, typed, composable SPARQL query templates kept with an ontology (ADR-0018)."
+readme = "README.md"
+requires-python = ">=3.11"
+license = { text = "Apache-2.0" }
+authors = [{ name = "Arthur Keen" }]
+keywords = [
+    "sparql",
+    "shacl",
+    "ontology",
+    "query-templates",
+    "rdf",
+]
+classifiers = [
+    "Development Status :: 3 - Alpha",
+    "Intended Audience :: Developers",
+    "License :: OSI Approved :: Apache Software License",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Topic :: Database",
+    "Topic :: Software Development :: Libraries :: Python Modules",
+    "Typing :: Typed",
+]
+dependencies = [
+    "rdflib>=7.0,<8.0",
+]
+
+[project.optional-dependencies]
+dev = [
+    "pytest>=8.0",
+    "ruff>=0.15",
+    "mypy>=1.14",
+    "build>=1.2",
+    "twine>=6.0",
+]
+
+[project.urls]
+Homepage = "https://github.com/arango-solutions-org/ontology-query-templates"
+Repository = "https://github.com/arango-solutions-org/ontology-query-templates"
+Issues = "https://github.com/arango-solutions-org/ontology-query-templates/issues"
+Changelog = "https://github.com/arango-solutions-org/ontology-query-templates/blob/main/CHANGELOG.md"
+
+[tool.hatch.version]
+path = "ontology_query_templates/__init__.py"
+
+[tool.hatch.build.targets.wheel]
+packages = ["ontology_query_templates"]
+
+[tool.hatch.build.targets.sdist]
+include = [
+    "ontology_query_templates/",
+    "tests/",
+    "README.md",
+    "CHANGELOG.md",
+    "LICENSE",
+    "pyproject.toml",
+]
+
+[tool.ruff]
+target-version = "py311"
+line-length = 100
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B"]
+
+[tool.mypy]
+python_version = "3.11"
+strict = true
+packages = ["ontology_query_templates"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

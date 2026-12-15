@@ -1,0 +1,142 @@
+"""In-memory shapes for templates and plans."""
+
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+from typing import Any
+
+from rdflib import URIRef
+
+
+class TemplateError(ValueError):
+    """A template or plan that fails a check this library owns."""
+
+
+@dataclass(frozen=True, slots=True)
+class Parameter:
+    """One typed blank (`sh:parameter`).
+
+    The SPARQL placeholder is ``$`` plus the local name of :attr:`path`
+    (SHACL path → ``$account`` for ``tq:account``).
+    """
+
+    path: URIRef
+    name: str
+    class_iri: URIRef | None = None
+    datatype: URIRef | None = None
+    optional: bool = False
+
+
+@dataclass(frozen=True, slots=True)
+class ReturnColumn:
+    """One typed column a template returns (`tq:returns` / `tq:var`)."""
+
+    var: str
+    class_iri: URIRef | None = None
+    datatype: URIRef | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class QueryTemplate:
+    """One checked, read-only SPARQL ``SELECT`` with typed blanks."""
+
+    iri: URIRef
+    local_name: str
+    select: str
+    description: str = ""
+    parameters: tuple[Parameter, ...] = ()
+    returns: tuple[ReturnColumn, ...] = ()
+    examples: tuple[str, ...] = ()
+    for_class: URIRef | None = None
+    approved: bool = True
+
+
+@dataclass(slots=True)
+class TemplateCatalog:
+    """Templates indexed for lookup by IRI and by local name."""
+
+    templates: tuple[QueryTemplate, ...] = ()
+    _by_iri: dict[URIRef, QueryTemplate] = field(default_factory=dict, repr=False)
+    _by_name: dict[str, QueryTemplate] = field(default_factory=dict, repr=False)
+
+    def __post_init__(self) -> None:
+        by_iri: dict[URIRef, QueryTemplate] = {}
+        by_name: dict[str, QueryTemplate] = {}
+        for tmpl in self.templates:
+            if tmpl.iri in by_iri:
+                raise TemplateError(f"duplicate template IRI: {tmpl.iri}")
+            if tmpl.local_name in by_name:
+                raise TemplateError(f"duplicate template name: {tmpl.local_name}")
+            by_iri[tmpl.iri] = tmpl
+            by_name[tmpl.local_name] = tmpl
+        self._by_iri = by_iri
+        self._by_name = by_name
+
+    def get(self, name_or_iri: str | URIRef) -> QueryTemplate:
+        if isinstance(name_or_iri, URIRef):
+            try:
+                return self._by_iri[name_or_iri]
+            except KeyError as exc:
+                raise TemplateError(f"unknown template: {name_or_iri}") from exc
+        if name_or_iri in self._by_name:
+            return self._by_name[name_or_iri]
+        as_iri = URIRef(name_or_iri)
+        if as_iri in self._by_iri:
+            return self._by_iri[as_iri]
+        raise TemplateError(f"unknown template: {name_or_iri}")
+
+    def for_class(self, class_iri: URIRef) -> tuple[QueryTemplate, ...]:
+        return tuple(t for t in self.templates if t.for_class == class_iri)
+
+
+@dataclass(frozen=True, slots=True)
+class PlanNode:
+    """One step in a typed plan: use a template, or a literal input value.
+
+    Nested nodes fill blanks. A leaf is either a literal (``value`` set) or a
+    template use whose outputs feed the parent through ``output``.
+    """
+
+    use: str | None = None
+    inputs: dict[str, PlanNode | Any] = field(default_factory=dict)
+    output: str | None = None
+    value: Any = None
+
+    @property
+    def is_literal(self) -> bool:
+        return self.use is None and self.value is not None
+
+
+@dataclass(frozen=True, slots=True)
+class Plan:
+    """A typed plan the model writes; the engine type-checks and compiles it."""
+
+    root: PlanNode
+
+    @classmethod
+    def from_dict(cls, data: dict[str, Any]) -> Plan:
+        return cls(root=_node_from_dict(data))
+
+
+def _node_from_dict(data: Any) -> PlanNode:
+    if not isinstance(data, dict):
+        return PlanNode(value=data)
+    if "use" not in data and "value" in data:
+        return PlanNode(value=data["value"])
+    if "use" not in data:
+        # bare literal wrapped only if caller passed a non-plan mapping
+        raise TemplateError(f"plan node needs 'use' or a literal value: {data!r}")
+    raw_inputs = data.get("inputs") or {}
+    if not isinstance(raw_inputs, dict):
+        raise TemplateError("plan 'inputs' must be an object")
+    inputs: dict[str, PlanNode | Any] = {}
+    for key, child in raw_inputs.items():
+        if isinstance(child, dict) and ("use" in child or "value" in child):
+            inputs[key] = _node_from_dict(child)
+        else:
+            inputs[key] = PlanNode(value=child)
+    return PlanNode(
+        use=str(data["use"]),
+        inputs=inputs,
+        output=data.get("output"),
+    )
