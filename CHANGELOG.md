@@ -29,6 +29,15 @@ before are now refused; see the README for the full list of checks.
 - Default templates: a property such as `start-date` becomes the variable
   `?start_date`; classes or properties that share a local name get distinct
   template names instead of an error.
+- `check_template` refuses a comment ended by a bare carriage return, a
+  `sh:prefixes` name that is not a SPARQL prefix name, and a blank whose
+  `sh:class` or `sh:datatype` is not an absolute IRI; each of these could put
+  text the check never saw into a compiled query. `compile_plan` also checks
+  the compiled query for `MINUS`, `SERVICE` and `VALUES`.
+- A string for an XSD numeric, boolean, date, dateTime or time blank must
+  match the XSD lexical form; `double` and `float` values must be finite.
+- `default_templates` raises `TemplateError` for a class or property IRI
+  that SPARQL cannot carry, instead of pasting it into the query.
 - LICENSE is the verbatim Apache License 2.0 text.
 
 ## 0.1.0 — 2026-12-15

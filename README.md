@@ -72,6 +72,10 @@ or parse a template: it puts the `sh:prefixes` declarations in front.
 - `sh:select` does not parse as SPARQL, is an update, or is not a `SELECT`;
 - it uses `MINUS`, `SERVICE` or `VALUES` (in any template, with blanks or
   without), `BASE`, a `\u` codepoint escape, or an undeclared prefix;
+- a comment ends at a carriage return with no line feed after it (parsers
+  disagree on where such a comment ends);
+- a `sh:prefixes` name is not a SPARQL prefix name, or a blank's `sh:class`
+  or `sh:datatype` is not an absolute IRI;
 - a declared blank does not appear as `$name` (matched as a whole name, so
   `$acctId` does not count for a blank `acct`), or a `$name` is not a declared
   blank;
@@ -85,8 +89,10 @@ or parse a template: it puts the `sh:prefixes` declarations in front.
 `sh:datatype` blank takes a literal of exactly that datatype: an rdflib
 `Literal` must carry it; a string is read as that datatype's lexical form and
 must be well formed (a string for an `xsd:string` blank stays a string, even
-one that starts with `http`); a number, boolean or date must fit. Anything
-else raises `TemplateError`. Values are written into the query as RDF terms,
+one that starts with `http`); a number, boolean or date must fit. For the XSD
+integer types, `decimal`, `double`, `float`, `boolean`, `date`, `dateTime`
+and `time`, a string must match the XSD 1.1 lexical form, and a `double` or
+`float` must be finite. Anything else raises `TemplateError`. Values are written into the query as RDF terms,
 escaped, so a brace, quote, backslash or newline in a value cannot change the
 query.
 
