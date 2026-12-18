@@ -2,6 +2,10 @@
 
 from __future__ import annotations
 
+import hashlib
+import re
+from dataclasses import replace
+
 from rdflib import OWL, RDF, RDFS, Graph, URIRef
 from rdflib.namespace import XSD
 
@@ -33,17 +37,38 @@ def default_templates(
     serve without a person's approval. Approval is not the safety check: the
     fabric still runs :func:`check_template` and its source checks (D4) on
     each before it serves.
+
+    Two classes (or two properties of one class) with the same local name
+    would make the same template name; each of those names gets a short,
+    stable suffix taken from the IRIs it was made from.
     """
     ns: URIRef = namespace if namespace is not None else URIRef(str(TQ))
     classes = class_iris or tuple(_declared_classes(ontology))
-    templates: list[QueryTemplate] = []
+    made: list[tuple[QueryTemplate, str]] = []
     for cls in classes:
         local = _local_name(cls)
-        templates.append(_by_name(ns, cls, local))
-        templates.append(_details(ontology, ns, cls, local))
+        made.append((_by_name(ns, cls, local), str(cls)))
+        made.append((_details(ontology, ns, cls, local), str(cls)))
         for prop, rng in _object_properties(ontology, cls):
-            templates.append(_link(ns, cls, local, prop, rng))
-    return TemplateCatalog(templates=tuple(templates))
+            made.append((_link(ns, cls, local, prop, rng), f"{cls} {prop}"))
+    return TemplateCatalog(templates=_unique_names(ns, made))
+
+
+def _unique_names(
+    ns: URIRef, made: list[tuple[QueryTemplate, str]]
+) -> tuple[QueryTemplate, ...]:
+    counts: dict[str, int] = {}
+    for tmpl, _source in made:
+        counts[tmpl.local_name] = counts.get(tmpl.local_name, 0) + 1
+    out: list[QueryTemplate] = []
+    for tmpl, source in made:
+        if counts[tmpl.local_name] == 1:
+            out.append(tmpl)
+            continue
+        digest = hashlib.sha256(source.encode("utf-8")).hexdigest()[:8]
+        name = f"{tmpl.local_name}_{digest}"
+        out.append(replace(tmpl, iri=URIRef(str(ns) + name), local_name=name))
+    return tuple(out)
 
 
 def _declared_classes(ontology: Graph) -> list[URIRef]:
@@ -98,9 +123,10 @@ def _details(ontology: Graph, ns: URIRef, cls: URIRef, local: str) -> QueryTempl
         )
         returns: tuple[ReturnColumn, ...] = (ReturnColumn(var="instance", class_iri=cls),)
     else:
-        projections = " ".join(f"?{_local_name(p)}" for p, _ in props)
+        names = _var_names([_local_name(p) for p, _ in props], taken={"item"})
+        projections = " ".join(f"?{n}" for n in names)
         triples = "\n".join(
-            f"  OPTIONAL {{ $item <{p}> ?{_local_name(p)} }}" for p, _ in props
+            f"  OPTIONAL {{ $item <{p}> ?{n} }}" for (p, _), n in zip(props, names, strict=True)
         )
         select = (
             f"SELECT {projections} WHERE {{\n"
@@ -108,7 +134,9 @@ def _details(ontology: Graph, ns: URIRef, cls: URIRef, local: str) -> QueryTempl
             f"{triples}\n"
             "}"
         )
-        returns = tuple(ReturnColumn(var=_local_name(p), datatype=dt) for p, dt in props)
+        returns = tuple(
+            ReturnColumn(var=n, datatype=dt) for (_, dt), n in zip(props, names, strict=True)
+        )
     return QueryTemplate(
         iri=iri,
         local_name=_local_name(iri),
@@ -185,6 +213,26 @@ def _local_name(iri: URIRef) -> str:
     if "#" in text:
         return text.rsplit("#", 1)[-1]
     return text.rstrip("/").rsplit("/", 1)[-1]
+
+
+def _var_names(locals_: list[str], *, taken: set[str]) -> list[str]:
+    """SPARQL variable names for property local names, distinct and not in *taken*.
+
+    ``start-date`` becomes ``start_date``: SPARQL variable names allow only
+    letters, digits and ``_`` (here kept to ASCII).
+    """
+    used = set(taken)
+    out: list[str] = []
+    for local in locals_:
+        base = re.sub(r"[^A-Za-z0-9_]", "_", local) or "value"
+        name = base
+        n = 1
+        while name in used:
+            n += 1
+            name = f"{base}_{n}"
+        used.add(name)
+        out.append(name)
+    return out
 
 
 def _camel(name: str) -> str:

@@ -1,8 +1,10 @@
 from __future__ import annotations
 
+import re
 from pathlib import Path
 
 from rdflib import Graph, URIRef
+from rdflib.plugins.sparql import prepareQuery
 
 from ontology_query_templates import (
     check_template,
@@ -31,6 +33,60 @@ def test_describe_templates_is_compact() -> None:
     text = describe_templates(catalog)
     assert "ByName" in text or "byName" in text.lower() or "Account" in text
     assert "Northwind" not in text  # no sample values
+
+
+_TWO_NAMESPACES = """
+@prefix owl:  <http://www.w3.org/2002/07/owl#> .
+@prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .
+@prefix xsd:  <http://www.w3.org/2001/XMLSchema#> .
+@prefix a: <https://example.org/a#> .
+@prefix b: <https://example.org/b#> .
+
+a:Account a owl:Class .
+b:Account a owl:Class .
+a:Contract a owl:Class .
+a:start-date a owl:DatatypeProperty ; rdfs:domain a:Contract ; rdfs:range xsd:date .
+a:start_date a owl:DatatypeProperty ; rdfs:domain a:Contract ; rdfs:range xsd:date .
+a:item a owl:DatatypeProperty ; rdfs:domain a:Contract ; rdfs:range xsd:string .
+a:owner a owl:ObjectProperty ; rdfs:domain a:Contract ; rdfs:range a:Account .
+b:owner a owl:ObjectProperty ; rdfs:domain a:Contract ; rdfs:range b:Account .
+"""
+
+
+def test_classes_with_the_same_local_name_get_distinct_templates() -> None:
+    ontology = Graph().parse(data=_TWO_NAMESPACES, format="turtle")
+    catalog = default_templates(ontology)
+    by_name = [t for t in catalog.templates if t.local_name.startswith("accountByName")]
+    assert len(by_name) == 2
+    assert {t.for_class for t in by_name} == {
+        URIRef("https://example.org/a#Account"),
+        URIRef("https://example.org/b#Account"),
+    }
+    owner_links = [t for t in catalog.templates if t.local_name.startswith("contractOwner")]
+    assert len(owner_links) == 2
+    for tmpl in catalog.templates:
+        check_template(tmpl)
+
+
+def test_default_template_names_are_stable() -> None:
+    ontology = Graph().parse(data=_TWO_NAMESPACES, format="turtle")
+    first = [t.local_name for t in default_templates(ontology).templates]
+    second = [t.local_name for t in default_templates(ontology).templates]
+    assert first == second
+    # A name that does not collide keeps its plain form.
+    assert "contractDetails" in first
+
+
+def test_property_names_become_valid_distinct_variables() -> None:
+    ontology = Graph().parse(data=_TWO_NAMESPACES, format="turtle")
+    catalog = default_templates(ontology)
+    details = catalog.get("contractDetails")
+    check_template(details)
+    names = [r.var for r in details.returns]
+    assert len(names) == len(set(names)) == 3
+    assert "item" not in names  # the blank is $item
+    assert all(re.fullmatch(r"[A-Za-z0-9_]+", n) for n in names)
+    assert prepareQuery(details.sparql).algebra["PV"]
 
 
 def test_details_for_a_class_without_properties_checks() -> None:
