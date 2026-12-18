@@ -17,6 +17,7 @@ from ontology_query_templates._sparql_text import (
     VARNAME_RE,
     Token,
     is_iri,
+    is_prefix_name,
     prologue,
     select_index,
     significant,
@@ -119,6 +120,12 @@ def _check_parameter(name: str, param: Parameter) -> None:
         )
     if param.class_iri is None and param.datatype is None:
         raise TemplateError(f"{name}: parameter '{param.name}' needs sh:class or sh:datatype")
+    for kind, iri in (("sh:class", param.class_iri), ("sh:datatype", param.datatype)):
+        # A datatype is written into the compiled query after "^^".
+        if iri is not None and not is_iri(str(iri)):
+            raise TemplateError(
+                f"{name}: parameter '{param.name}' {kind} is not an absolute IRI: {str(iri)!r}"
+            )
     if param.class_iri is not None and param.datatype is not None:
         raise TemplateError(
             f"{name}: parameter '{param.name}' declares both sh:class and sh:datatype; "
@@ -128,6 +135,11 @@ def _check_parameter(name: str, param: Parameter) -> None:
 
 def _check_prefix_agreement(template: QueryTemplate, declared: dict[str, str]) -> None:
     for prefix, namespace in template.prefixes:
+        if not is_prefix_name(prefix):
+            raise TemplateError(
+                f"{template.local_name}: sh:prefixes prefix {prefix!r} is not a valid "
+                "SPARQL prefix name"
+            )
         if not is_iri(namespace):
             raise TemplateError(
                 f"{template.local_name}: sh:prefixes namespace for '{prefix}' "

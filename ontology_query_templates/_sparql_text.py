@@ -27,6 +27,16 @@ VARNAME_CHARS = (
 )
 VARNAME_RE = re.compile(f"[{VARNAME_CHARS}]+")
 
+_PN_CHARS_BASE = (
+    "A-Za-z\u00c0-\u00d6\u00d8-\u00f6\u00f8-\u02ff\u0370-\u037d\u037f-\u1fff"
+    "\u200c-\u200d\u2070-\u218f\u2c00-\u2fef\u3001-\ud7ff\uf900-\ufdcf"
+    "\ufdf0-\ufffd\U00010000-\U000effff"
+)
+_PN_CHARS = _PN_CHARS_BASE + "_\\-0-9\u00b7\u0300-\u036f\u203f-\u2040"
+
+#: SPARQL 1.1 ``PN_PREFIX`` (§19.8), or the empty prefix.
+_PN_PREFIX_RE = re.compile(f"(?:[{_PN_CHARS_BASE}](?:[{_PN_CHARS}.]*[{_PN_CHARS}])?)?")
+
 #: A codepoint escape (SPARQL 1.1 §19.2), which a parser expands before it
 #: reads anything else — including inside literals and IRIs.
 CODEPOINT_ESCAPE_RE = re.compile(r"\\u[0-9A-Fa-f]{4}|\\U[0-9A-Fa-f]{8}")
@@ -87,6 +97,11 @@ class Token:
 def is_iri(value: str) -> bool:
     """True if *value* is an absolute IRI that SPARQL can write as ``<value>``."""
     return _IRI_RE.fullmatch(value) is not None
+
+
+def is_prefix_name(value: str) -> bool:
+    """True if *value* can be written as the prefix in ``PREFIX value: <...>``."""
+    return _PN_PREFIX_RE.fullmatch(value) is not None
 
 
 def tokenize(text: str) -> list[Token]:

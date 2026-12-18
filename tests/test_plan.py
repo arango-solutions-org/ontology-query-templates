@@ -449,3 +449,13 @@ def test_compile_refuses_a_forbidden_form_that_reaches_the_compiled_query(
     bad = _t("bad", "SELECT ?x WHERE { ?x ?p ?o SERVICE <http://e/svc> { ?x ?p 1 } }")
     with pytest.raises(TemplateError, match="compiled plan: SERVICE"):
         compile_plan(Plan.from_dict({"use": "bad"}), TemplateCatalog(templates=(bad,)))
+
+
+def test_compile_refuses_a_prefixes_argument_that_is_not_a_prefix_name() -> None:
+    inline = _t("inline", "SELECT ?x WHERE { ?x ?p ?o }")
+    with pytest.raises(TemplateError, match="not a valid prefix name"):
+        compile_plan(
+            Plan.from_dict({"use": "inline"}),
+            TemplateCatalog(templates=(inline,)),
+            prefixes={"d: <http://e/>\nBASE <http://e/b/>\nPREFIX e": "http://e/"},
+        )

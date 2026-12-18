@@ -12,6 +12,7 @@ from rdflib.plugins.sparql.parser import parseQuery
 from ontology_query_templates._sparql_text import (
     Token,
     is_iri,
+    is_prefix_name,
     matching_brace,
     prologue,
     render,
@@ -191,6 +192,8 @@ class _CompileContext:
     _counter: int = 0
 
     def declare(self, prefix: str, namespace: str, source: str) -> None:
+        if not is_prefix_name(prefix):
+            raise TemplateError(f"prefix {prefix!r} from {source} is not a valid prefix name")
         if not is_iri(namespace):
             raise TemplateError(
                 f"prefix '{prefix}' from {source} is not an absolute IRI: {namespace!r}"

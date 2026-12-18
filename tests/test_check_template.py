@@ -280,3 +280,35 @@ def test_a_blank_hidden_behind_a_bare_carriage_return_is_refused() -> None:
         check_template(
             _tmpl("SELECT ?x WHERE { ?x ?p ?o # c\r FILTER(?o = $acct)\n}", _blank("acct"))
         )
+
+
+# --- text the check writes into the query ------------------------------------
+
+
+def test_a_sh_prefixes_name_that_is_not_a_prefix_name_is_refused() -> None:
+    # The name is written as "PREFIX <name>: <...>"; this one would add a
+    # BASE line, which check_template refuses when it is written directly.
+    smuggled = "c: <https://example.org/onto#>\nBASE <http://e/>\nPREFIX d"
+    with pytest.raises(TemplateError, match="not a valid SPARQL prefix name"):
+        check_template(
+            _tmpl(
+                "SELECT ?x WHERE { ?x a c:Account }",
+                prefixes=((smuggled, "https://example.org/onto#"),),
+            )
+        )
+
+
+@pytest.mark.parametrize(
+    "param",
+    [
+        Parameter(
+            path=URIRef(TQ + "v"),
+            name="v",
+            datatype=URIRef("http://e/dt> . SERVICE <http://e/svc> { ?s ?p ?o } . ?s ?p <http://e/x"),
+        ),
+        Parameter(path=URIRef(TQ + "v"), name="v", class_iri=URIRef("http://e/A B")),
+    ],
+)
+def test_a_blank_type_that_is_not_an_iri_is_refused(param: Parameter) -> None:
+    with pytest.raises(TemplateError, match="is not an absolute IRI"):
+        check_template(_tmpl("SELECT ?s WHERE { ?s <http://e/p> $v }", param))

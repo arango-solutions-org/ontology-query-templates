@@ -186,3 +186,9 @@ def test_sparql_term_refuses_an_invalid_iri() -> None:
 def test_is_iri() -> None:
     assert is_iri("urn:a:b")
     assert not is_iri("a b")
+
+
+def test_a_datatype_that_is_not_an_iri_is_not_written() -> None:
+    term = Literal("x", datatype=URIRef("http://e/dt> } UNION { ?s ?p ?o"))
+    with pytest.raises(TemplateError, match="datatype is not an absolute IRI"):
+        sparql_term(term)

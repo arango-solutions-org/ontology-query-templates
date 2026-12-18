@@ -77,6 +77,8 @@ def sparql_term(term: URIRef | Literal) -> str:
         if term.language:
             return f"{text}@{term.language}"
         if term.datatype is not None and term.datatype != XSD.string:
+            if not is_iri(str(term.datatype)):
+                raise TemplateError(f"datatype is not an absolute IRI: {str(term.datatype)!r}")
             return f"{text}^^<{term.datatype}>"
         return text
     if not is_iri(str(term)):

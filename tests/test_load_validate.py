@@ -7,7 +7,7 @@ import pytest
 from rdflib import Graph
 from rdflib.plugins.sparql import prepareQuery
 
-from ontology_query_templates import check_template, load_templates
+from ontology_query_templates import Plan, check_template, compile_plan, load_templates
 from ontology_query_templates.model import TemplateError
 
 FIXTURE = Path(__file__).parent / "fixtures" / "account_contracts.ttl"
@@ -110,3 +110,25 @@ def test_sh_declare_without_a_prefix_is_refused() -> None:
     ttl = _PREFIX_TTL.replace('sh:prefix "d" ;', "")
     with pytest.raises(TemplateError, match="sh:declare needs"):
         load_templates(Graph().parse(data=ttl, format="turtle"))
+
+
+def test_a_datatype_read_from_turtle_cannot_write_service_into_a_plan() -> None:
+    # Turtle's \u escapes put '>' and '{' in the datatype IRI; it is written
+    # after "^^" when the blank is filled, so it must be refused first.
+    datatype = (
+        r"http://e/dt\u003E . SERVICE \u003Chttp://e/svc\u003E "
+        r"\u007B ?s ?p ?o \u007D . ?s ?p \u003Chttp://e/x"
+    )
+    ttl = (
+        "@prefix sh: <http://www.w3.org/ns/shacl#> .\n"
+        "@prefix tq: <https://arango.ai/ns/ontology-query-templates#> .\n"
+        "tq:t a tq:QueryTemplate ;\n"
+        '  sh:select "SELECT ?s WHERE { ?s <http://e/p> $v }" ;\n'
+        f"  sh:parameter [ sh:path tq:v ; sh:datatype <{datatype}> ] ;\n"
+        '  tq:returns [ tq:var "s" ] .\n'
+    )
+    catalog = load_templates(Graph().parse(data=ttl, format="turtle"))
+    with pytest.raises(TemplateError, match="is not an absolute IRI"):
+        check_template(catalog.get("t"))
+    with pytest.raises(TemplateError, match="is not an absolute IRI"):
+        compile_plan(Plan.from_dict({"use": "t", "inputs": {"v": "x"}}), catalog)
