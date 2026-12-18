@@ -48,7 +48,24 @@ class QueryTemplate:
     returns: tuple[ReturnColumn, ...] = ()
     examples: tuple[str, ...] = ()
     for_class: URIRef | None = None
-    approved: bool = True
+    #: Set only by a person's approval (ADR-0018 D6), or by
+    #: :func:`default_templates` for the automatic templates D6 lets serve
+    #: without one. Templates read from RDF load unapproved.
+    approved: bool = False
+    #: ``(prefix, namespace)`` pairs from ``sh:prefixes`` (SHACL §5.2.1).
+    prefixes: tuple[tuple[str, str], ...] = ()
+
+    @property
+    def sparql(self) -> str:
+        """The complete query: ``sh:prefixes`` declarations, then ``sh:select``.
+
+        Use this, not :attr:`select`, to run or parse a template that declares
+        its prefixes with ``sh:prefixes``; the two are equal when it does not.
+        """
+        if not self.prefixes:
+            return self.select
+        block = "".join(f"PREFIX {p}: <{ns}>\n" for p, ns in self.prefixes)
+        return block + self.select
 
 
 @dataclass(slots=True)

@@ -33,6 +33,8 @@ classifiers = [
 ]
 dependencies = [
     "rdflib>=7.0,<8.0",
+    # rdflib's SPARQL parser raises pyparsing exceptions; check_template catches them.
+    "pyparsing>=2.1,<4",
 ]
 
 [project.optional-dependencies]
