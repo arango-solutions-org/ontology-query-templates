@@ -6,6 +6,11 @@
 @prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .
 @prefix owl: <http://www.w3.org/2002/07/owl#> .
 
+# The prefixes the templates' SPARQL uses (SHACL §5.2.1: sh:prefixes / sh:declare).
+<https://example.org/onto>
+    a owl:Ontology ;
+    sh:declare [ sh:prefix "c" ; sh:namespace "https://example.org/onto#"^^xsd:anyURI ] .
+
 c:Account a owl:Class .
 c:Contract a owl:Class .
 c:Account rdfs:subClassOf c:Party .
@@ -22,6 +27,7 @@ c:Account tq:template tq:accountByName .
 tq:accountByName
     a tq:QueryTemplate ;
     sh:description "Find an account by name." ;
+    sh:prefixes <https://example.org/onto> ;
     sh:parameter [ sh:path tq:name ; sh:datatype xsd:string ] ;
     tq:returns [ tq:var "account" ; sh:class c:Account ] ;
     skos:example "Which account is named Northwind?" ;
@@ -34,6 +40,7 @@ tq:accountByName
 tq:accountContracts
     a tq:QueryTemplate ;
     sh:description "Given an account, return its contracts with start date and value." ;
+    sh:prefixes <https://example.org/onto> ;
     sh:parameter [ sh:path tq:account ; sh:class c:Account ] ;
     tq:returns [ tq:var "contract" ; sh:class c:Contract ] ,
                [ tq:var "start" ; sh:datatype xsd:date ] ;

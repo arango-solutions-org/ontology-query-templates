@@ -12,6 +12,7 @@ from ontology_query_templates import (
 
 FIXTURE = Path(__file__).parent / "fixtures" / "account_contracts.ttl"
 ACCOUNT = URIRef("https://example.org/onto#Account")
+PARTY = URIRef("https://example.org/onto#Party")
 
 
 def test_default_templates_for_account() -> None:
@@ -30,3 +31,10 @@ def test_describe_templates_is_compact() -> None:
     text = describe_templates(catalog)
     assert "ByName" in text or "byName" in text.lower() or "Account" in text
     assert "Northwind" not in text  # no sample values
+
+
+def test_details_for_a_class_without_properties_checks() -> None:
+    ontology = Graph().parse(FIXTURE, format="turtle")
+    details = default_templates(ontology, class_iris=(PARTY,)).get("partyDetails")
+    check_template(details)
+    assert [r.var for r in details.returns] == ["instance"]

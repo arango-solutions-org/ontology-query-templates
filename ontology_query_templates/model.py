@@ -49,6 +49,20 @@ class QueryTemplate:
     examples: tuple[str, ...] = ()
     for_class: URIRef | None = None
     approved: bool = True
+    #: ``(prefix, namespace)`` pairs from ``sh:prefixes`` (SHACL §5.2.1).
+    prefixes: tuple[tuple[str, str], ...] = ()
+
+    @property
+    def sparql(self) -> str:
+        """The complete query: ``sh:prefixes`` declarations, then ``sh:select``.
+
+        Use this, not :attr:`select`, to run or parse a template that declares
+        its prefixes with ``sh:prefixes``; the two are equal when it does not.
+        """
+        if not self.prefixes:
+            return self.select
+        block = "".join(f"PREFIX {p}: <{ns}>\n" for p, ns in self.prefixes)
+        return block + self.select
 
 
 @dataclass(slots=True)

@@ -5,6 +5,7 @@ from pathlib import Path
 
 import pytest
 from rdflib import Graph
+from rdflib.plugins.sparql import prepareQuery
 
 from ontology_query_templates import check_template, load_templates
 from ontology_query_templates.model import TemplateError
@@ -40,7 +41,7 @@ def test_check_template_rejects_update() -> None:
     catalog = _catalog()
     tmpl = replace(
         catalog.get("accountByName"),
-        select="SELECT ?x WHERE { ?x ?y ?z } INSERT DATA { <a> <b> <c> }",
+        select="INSERT DATA { <http://e/a> <http://e/b> <http://e/c> }",
     )
     with pytest.raises(TemplateError, match="read-only"):
         check_template(tmpl)
@@ -59,3 +60,47 @@ def test_check_template_rejects_minus_with_blanks() -> None:
     )
     with pytest.raises(TemplateError, match="MINUS"):
         check_template(tmpl)
+
+
+def test_sh_prefixes_are_loaded_and_make_the_query_parse() -> None:
+    tmpl = _catalog().get("accountContracts")
+    assert tmpl.prefixes == (("c", "https://example.org/onto#"),)
+    assert tmpl.sparql.startswith("PREFIX c: <https://example.org/onto#>\n")
+    prepareQuery(tmpl.sparql)
+
+
+_PREFIX_TTL = """
+@prefix tq:  <https://arango.ai/ns/ontology-query-templates#> .
+@prefix sh:  <http://www.w3.org/ns/shacl#> .
+@prefix owl: <http://www.w3.org/2002/07/owl#> .
+@prefix xsd: <http://www.w3.org/2001/XMLSchema#> .
+
+<https://example.org/base>
+    sh:declare [ sh:prefix "c" ; sh:namespace "https://example.org/c#"^^xsd:anyURI ] .
+<https://example.org/main>
+    owl:imports <https://example.org/base> ;
+    sh:declare [ sh:prefix "d" ; sh:namespace "https://example.org/d#"^^xsd:anyURI ] .
+
+tq:t a tq:QueryTemplate ;
+    sh:prefixes <https://example.org/main> ;
+    sh:select "SELECT ?x WHERE { ?x a c:A ; d:p ?y }" .
+"""
+
+
+def test_sh_prefixes_follow_owl_imports() -> None:
+    catalog = load_templates(Graph().parse(data=_PREFIX_TTL, format="turtle"))
+    tmpl = catalog.get("t")
+    assert tmpl.prefixes == (("c", "https://example.org/c#"), ("d", "https://example.org/d#"))
+    check_template(tmpl)
+
+
+def test_one_prefix_with_two_namespaces_is_ill_formed() -> None:
+    ttl = _PREFIX_TTL.replace('sh:prefix "d"', 'sh:prefix "c"')
+    with pytest.raises(TemplateError, match="declared as both"):
+        load_templates(Graph().parse(data=ttl, format="turtle"))
+
+
+def test_sh_declare_without_a_prefix_is_refused() -> None:
+    ttl = _PREFIX_TTL.replace('sh:prefix "d" ;', "")
+    with pytest.raises(TemplateError, match="sh:declare needs"):
+        load_templates(Graph().parse(data=ttl, format="turtle"))

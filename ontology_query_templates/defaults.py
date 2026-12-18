@@ -86,13 +86,14 @@ def _details(ontology: Graph, ns: URIRef, cls: URIRef, local: str) -> QueryTempl
     iri = URIRef(str(ns) + f"{_camel(local)}Details")
     props = list(_datatype_properties(ontology, cls))
     if not props:
+        # ?item and $item would be one variable; check_template refuses that.
         select = (
-            "SELECT ?item WHERE {\n"
-            f"  ?item a <{cls}> .\n"
-            "  FILTER(sameTerm(?item, $item))\n"
+            "SELECT ?instance WHERE {\n"
+            f"  ?instance a <{cls}> .\n"
+            "  FILTER(sameTerm(?instance, $item))\n"
             "}"
         )
-        returns: tuple[ReturnColumn, ...] = (ReturnColumn(var="item", class_iri=cls),)
+        returns: tuple[ReturnColumn, ...] = (ReturnColumn(var="instance", class_iri=cls),)
     else:
         projections = " ".join(f"?{_local_name(p)}" for p, _ in props)
         triples = "\n".join(

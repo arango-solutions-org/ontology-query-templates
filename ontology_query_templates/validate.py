@@ -2,9 +2,30 @@
 
 from __future__ import annotations
 
-import re
+from collections.abc import Callable, Iterable
+from dataclasses import dataclass
+from typing import Any
 
-from ontology_query_templates.model import QueryTemplate, TemplateError
+from pyparsing import ParseBaseException
+from rdflib import URIRef, Variable
+from rdflib.plugins.sparql.algebra import translateQuery
+from rdflib.plugins.sparql.parser import parseQuery, parseUpdate
+from rdflib.plugins.sparql.parserutils import CompValue
+
+from ontology_query_templates._sparql_text import (
+    CODEPOINT_ESCAPE_RE,
+    VARNAME_RE,
+    Token,
+    is_iri,
+    prologue,
+    select_index,
+    significant,
+    sub_select_spans,
+    tokenize,
+    var_names,
+    where_open,
+)
+from ontology_query_templates.model import Parameter, QueryTemplate, TemplateError
 
 #: SHACL 2017 reserved pre-binding names (plus the 1.2 draft additions we also refuse).
 RESERVED_BLANK_NAMES = frozenset(
@@ -20,66 +41,226 @@ RESERVED_BLANK_NAMES = frozenset(
     }
 )
 
-_UPDATE_RE = re.compile(
-    r"\b(INSERT|DELETE|LOAD|CLEAR|CREATE|DROP|MOVE|COPY|ADD|WITH)\b",
-    re.IGNORECASE,
-)
-_MINUS_RE = re.compile(r"\bMINUS\b", re.IGNORECASE)
-_SERVICE_RE = re.compile(r"\bSERVICE\b", re.IGNORECASE)
-_VALUES_RE = re.compile(r"\bVALUES\b", re.IGNORECASE)
-# Renaming a blank with AS: `$account AS ?x` (SHACL 2017 Appendix A).
-_BLANK_AS_RE = re.compile(r"\$(\w+)\s+AS\s+\?", re.IGNORECASE)
-_SELECT_RE = re.compile(r"^\s*SELECT\b", re.IGNORECASE | re.DOTALL)
+#: Parse-tree nodes refused in any template, with or without blanks.
+_FORBIDDEN_FORMS = {
+    "MinusGraphPattern": "MINUS",
+    "ServiceGraphPattern": "SERVICE",
+    "InlineData": "VALUES",
+    "ValuesClause": "VALUES",
+}
+
+
+@dataclass(frozen=True, slots=True)
+class _Parsed:
+    tree: Any
+    projected: frozenset[str]
+    variables: frozenset[str]
+    iris: frozenset[str]
 
 
 def check_template(template: QueryTemplate) -> None:
     """Raise :class:`TemplateError` if *template* breaks a D4 static rule.
 
-    Source translation and sample runs are owned by arango-sparql-py / the
-    fabric; this library only checks what it can see in the SPARQL text and
-    the typed blanks.
-    """
-    sparql = template.select
-    if not _SELECT_RE.match(sparql):
-        raise TemplateError(f"{template.local_name}: template must be a SPARQL SELECT")
-    if _UPDATE_RE.search(sparql):
-        raise TemplateError(f"{template.local_name}: template must be read-only")
-    if template.parameters:
-        if _MINUS_RE.search(sparql):
-            raise TemplateError(
-                f"{template.local_name}: MINUS is not allowed with blanks (SHACL 2017)"
-            )
-        if _SERVICE_RE.search(sparql):
-            raise TemplateError(
-                f"{template.local_name}: SERVICE is not allowed with blanks (SHACL 2017)"
-            )
-        if _VALUES_RE.search(sparql):
-            raise TemplateError(
-                f"{template.local_name}: VALUES is not allowed with blanks (SHACL 2017)"
-            )
-        if _BLANK_AS_RE.search(sparql):
-            raise TemplateError(
-                f"{template.local_name}: renaming a blank with AS is not allowed (SHACL 2017)"
-            )
+    The query (``template.sparql``) must parse as one SPARQL ``SELECT``; an
+    update, or text that does not parse, is refused. ``MINUS``, ``SERVICE``
+    and ``VALUES`` are refused in every template. Every prefix used must be
+    declared, in the query or by ``sh:prefixes``.
 
-    names = [p.name for p in template.parameters]
-    if len(names) != len(set(names)):
-        raise TemplateError(f"{template.local_name}: duplicate parameter names")
-    for param in template.parameters:
-        if param.name in RESERVED_BLANK_NAMES:
-            raise TemplateError(
-                f"{template.local_name}: blank name '{param.name}' is reserved by SHACL"
-            )
-        if param.class_iri is None and param.datatype is None:
-            raise TemplateError(
-                f"{template.local_name}: parameter '{param.name}' needs sh:class or sh:datatype"
-            )
-        placeholder = f"${param.name}"
-        if placeholder not in sparql and not param.optional:
-            raise TemplateError(
-                f"{template.local_name}: required blank ${param.name} does not appear in sh:select"
-            )
+    Blanks are written ``$name`` and matched as whole variable names: every
+    declared blank appears, every ``$name`` is a declared blank, and no blank
+    is also written ``?name``, projected, renamed with ``AS`` or used inside a
+    sub-query (SHACL 2017 Appendix A; a value written into the query cannot be
+    returned by a sub-query). Every ``tq:returns`` column is projected.
+
+    Source translation and sample runs are owned by arango-sparql-py / the
+    fabric; this library checks what it can see in the SPARQL and the blanks.
+    """
+    name = template.local_name
+    _check_parameters(template)
+    if CODEPOINT_ESCAPE_RE.search(template.sparql):
+        raise TemplateError(
+            f"{name}: sh:select uses a \\u or \\U codepoint escape; write the character itself"
+        )
+    try:
+        tokens = tokenize(template.select)
+        declared, has_base, _ = prologue(tokens)
+    except TemplateError as exc:
+        raise TemplateError(f"{name}: {exc}") from exc
+    if has_base:
+        raise TemplateError(f"{name}: BASE is not allowed; write absolute IRIs")
+    _check_prefix_agreement(template, declared)
+    parsed = _parse(template, declared)
+    _check_blanks(template, tokens, parsed)
 
     ret_names = [r.var for r in template.returns]
     if len(ret_names) != len(set(ret_names)):
-        raise TemplateError(f"{template.local_name}: duplicate return vars")
+        raise TemplateError(f"{name}: duplicate return vars")
+    for var in ret_names:
+        if var not in parsed.projected:
+            raise TemplateError(f"{name}: return column ?{var} is not projected by sh:select")
+
+
+def _check_parameters(template: QueryTemplate) -> None:
+    name = template.local_name
+    names = [p.name for p in template.parameters]
+    if len(names) != len(set(names)):
+        raise TemplateError(f"{name}: duplicate parameter names")
+    for param in template.parameters:
+        _check_parameter(name, param)
+
+
+def _check_parameter(name: str, param: Parameter) -> None:
+    if param.name in RESERVED_BLANK_NAMES:
+        raise TemplateError(f"{name}: blank name '{param.name}' is reserved by SHACL")
+    if VARNAME_RE.fullmatch(param.name) is None:
+        raise TemplateError(
+            f"{name}: blank name '{param.name}' (from sh:path {param.path}) "
+            "is not a valid SPARQL variable name"
+        )
+    if param.class_iri is None and param.datatype is None:
+        raise TemplateError(f"{name}: parameter '{param.name}' needs sh:class or sh:datatype")
+    if param.class_iri is not None and param.datatype is not None:
+        raise TemplateError(
+            f"{name}: parameter '{param.name}' declares both sh:class and sh:datatype; "
+            "a blank is either an IRI or a literal"
+        )
+
+
+def _check_prefix_agreement(template: QueryTemplate, declared: dict[str, str]) -> None:
+    for prefix, namespace in template.prefixes:
+        if not is_iri(namespace):
+            raise TemplateError(
+                f"{template.local_name}: sh:prefixes namespace for '{prefix}' "
+                f"is not an absolute IRI: {namespace!r}"
+            )
+        if prefix in declared and declared[prefix] != namespace:
+            raise TemplateError(
+                f"{template.local_name}: prefix '{prefix}' is declared as both "
+                f"<{declared[prefix]}> (in sh:select) and <{namespace}> (sh:prefixes)"
+            )
+
+
+def _parse(template: QueryTemplate, declared: dict[str, str]) -> _Parsed:
+    name = template.local_name
+    text = template.sparql
+    try:
+        tree = parseQuery(text)
+    except ParseBaseException as exc:
+        try:
+            parseUpdate(text)
+        except ParseBaseException:
+            raise TemplateError(f"{name}: sh:select does not parse as SPARQL: {exc}") from exc
+        raise TemplateError(f"{name}: template must be read-only (sh:select is an update)") from exc
+    query = tree[1]
+    if query.name != "SelectQuery":
+        raise TemplateError(f"{name}: template must be a SPARQL SELECT (got {query.name})")
+
+    known = set(declared) | {p for p, _ in template.prefixes}
+    used: set[str] = set()
+    variables: set[str] = set()
+    iris: set[str] = set()
+
+    def visit(node: Any) -> None:
+        if isinstance(node, CompValue):
+            if node.name == "pname":
+                used.add(str(node.get("prefix") or ""))
+            form = _FORBIDDEN_FORMS.get(node.name)
+            if form is not None:
+                raise TemplateError(f"{name}: {form} is not allowed in a template")
+        elif isinstance(node, Variable):
+            variables.add(str(node))
+        elif isinstance(node, URIRef):
+            iris.add(str(node))
+
+    _walk(tree, visit)
+    undeclared = sorted(used - known)
+    if undeclared:
+        shown = ", ".join(f"'{p}:'" for p in undeclared)
+        raise TemplateError(
+            f"{name}: prefix {shown} is not declared; declare it with sh:prefixes "
+            "(sh:declare) or a PREFIX line, or write full IRIs"
+        )
+    try:
+        algebra = translateQuery(tree).algebra
+    except Exception as exc:  # noqa: BLE001 — rdflib raises bare Exception here
+        raise TemplateError(f"{name}: sh:select does not translate: {exc}") from exc
+    projected = frozenset(str(v) for v in algebra.get("PV") or ())
+    return _Parsed(
+        tree=tree,
+        projected=projected,
+        variables=frozenset(variables),
+        iris=frozenset(iris),
+    )
+
+
+def _walk(node: Any, visit: Callable[[Any], None]) -> None:
+    visit(node)
+    if isinstance(node, CompValue):
+        children: Iterable[Any] = node.values()
+    elif isinstance(node, str):
+        return
+    elif isinstance(node, (list, tuple)) or type(node).__name__ == "ParseResults":
+        children = node
+    else:
+        return
+    for child in children:
+        _walk(child, visit)
+
+
+def _check_blanks(template: QueryTemplate, tokens: list[Token], parsed: _Parsed) -> None:
+    name = template.local_name
+    blanks = {p.name for p in template.parameters}
+    dollar, question = var_names(tokens)
+
+    # The text layer and the parser must read the query alike, or a blank
+    # could hide where filling cannot reach it. The one lexical ambiguity in
+    # SPARQL is '<': an IRI, or a comparison.
+    misread_iris = {t.text[1:-1] for t in tokens if t.kind == "iri"} - parsed.iris
+    misread = parsed.variables - (dollar | question)
+    if misread or misread_iris:
+        shown = sorted(misread) + sorted(f"<{iri}>" for iri in misread_iris)
+        raise TemplateError(
+            f"{name}: cannot locate {shown} in the text as the parser reads it; "
+            "put spaces around '<' and '>' used as comparisons"
+        )
+    for var in sorted(blanks - dollar):
+        raise TemplateError(f"{name}: blank ${var} does not appear in sh:select")
+    for var in sorted(dollar - blanks):
+        raise TemplateError(f"{name}: ${var} is not a declared blank (sh:parameter)")
+    for var in sorted(blanks & question):
+        raise TemplateError(
+            f"{name}: ?{var} and blank ${var} are the same variable; write the blank as ${var}"
+        )
+
+    _, _, body_at = prologue(tokens)
+    select_at = select_index(tokens, body_at)
+    open_at = where_open(tokens, select_at)
+    for tok in tokens[select_at:open_at]:
+        if tok.is_blank:
+            raise TemplateError(f"{name}: blank {tok.text} is projected; blanks cannot be")
+    for start, end in sub_select_spans(tokens, select_at):
+        for tok in tokens[start:end]:
+            if tok.is_blank:
+                raise TemplateError(
+                    f"{name}: blank {tok.text} is used inside a sub-query (SHACL 2017)"
+                )
+    for i, tok in enumerate(tokens):
+        if not tok.is_keyword("AS"):
+            continue
+        before = _previous_significant(tokens, i)
+        after = significant(tokens, i + 1)
+        if before is not None and tokens[before].is_blank:
+            raise TemplateError(f"{name}: renaming a blank with AS is not allowed (SHACL 2017)")
+        if after < len(tokens) and tokens[after].kind == "var":
+            if tokens[after].var_name in blanks:
+                raise TemplateError(
+                    f"{name}: assigning to blank {tokens[after].text} with AS "
+                    "is not allowed (SHACL 2017)"
+                )
+
+
+def _previous_significant(tokens: list[Token], i: int) -> int | None:
+    j = i - 1
+    while j >= 0 and tokens[j].kind in {"ws", "comment"}:
+        j -= 1
+    return j if j >= 0 else None

@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from rdflib import Graph, Literal, URIRef
-from rdflib.namespace import RDF, SH
+from rdflib.namespace import OWL, RDF, SH
 from rdflib.term import Identifier, Node
 
 from ontology_query_templates.model import (
@@ -20,6 +20,11 @@ SKOS_EXAMPLE = URIRef("http://www.w3.org/2004/02/skos/core#example")
 
 def load_templates(graph: Graph) -> TemplateCatalog:
     """Load every ``tq:QueryTemplate`` in *graph* into a catalog.
+
+    Prefixes a template declares with ``sh:prefixes`` are read as SHACL
+    §5.2.1 defines them (``sh:prefixes/owl:imports*/sh:declare``, each a
+    ``sh:prefix`` and ``sh:namespace``) and kept on
+    :attr:`QueryTemplate.prefixes`.
 
     Does not run safety checks; call :func:`check_template` (or the fabric's
     source checks) before serving a template.
@@ -62,7 +67,38 @@ def _load_one(graph: Graph, iri: URIRef, for_class: URIRef | None) -> QueryTempl
         returns=returns,
         examples=examples,
         for_class=for_class,
+        prefixes=_load_prefixes(graph, iri),
     )
+
+
+def _load_prefixes(graph: Graph, iri: URIRef) -> tuple[tuple[str, str], ...]:
+    """Prefix declarations along ``sh:prefixes/owl:imports*/sh:declare``."""
+    found: dict[str, str] = {}
+    pending: list[Node] = list(graph.objects(iri, SH.prefixes))
+    visited: set[Node] = set()
+    while pending:
+        holder = pending.pop()
+        if holder in visited:
+            continue
+        visited.add(holder)
+        pending.extend(graph.objects(holder, OWL.imports))
+        for decl in graph.objects(holder, SH.declare):
+            prefix_term = graph.value(decl, SH.prefix)
+            namespace_term = graph.value(decl, SH.namespace)
+            if not isinstance(prefix_term, Literal) or namespace_term is None:
+                raise TemplateError(
+                    f"{iri}: sh:declare needs a literal sh:prefix and an sh:namespace: {decl}"
+                )
+            prefix = str(prefix_term)
+            namespace = str(namespace_term)
+            if prefix in found and found[prefix] != namespace:
+                # SHACL §5.2.1: such a shapes graph is ill-formed.
+                raise TemplateError(
+                    f"{iri}: prefix '{prefix}' is declared as both <{found[prefix]}> "
+                    f"and <{namespace}>"
+                )
+            found[prefix] = namespace
+    return tuple(sorted(found.items()))
 
 
 def _load_parameter(graph: Graph, node: Node) -> Parameter:
