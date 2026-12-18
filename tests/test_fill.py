@@ -192,3 +192,58 @@ def test_a_datatype_that_is_not_an_iri_is_not_written() -> None:
     term = Literal("x", datatype=URIRef("http://e/dt> } UNION { ?s ?p ?o"))
     with pytest.raises(TemplateError, match="datatype is not an absolute IRI"):
         sparql_term(term)
+
+
+@pytest.mark.parametrize(
+    ("datatype", "value"),
+    [
+        # Python's int() and Decimal() read these; XSD does not.
+        (XSD.integer, "1_000"),
+        (XSD.integer, "\u0663"),  # ARABIC-INDIC DIGIT THREE
+        (XSD.int, "1_0"),
+        (XSD.decimal, "NaN"),
+        (XSD.decimal, "INF"),
+        (XSD.decimal, "1e400"),
+        (XSD.decimal, "1_5.0"),
+        # rdflib reads an ISO date as a dateTime, and "2024" as 20:24:00.
+        (XSD.dateTime, "2024-02-29"),
+        (XSD.time, "2024"),
+        (XSD.date, "20240229"),
+        (XSD.boolean, "True"),
+        (XSD.boolean, "yes"),
+    ],
+)
+def test_a_string_outside_the_xsd_lexical_space_is_refused(datatype: URIRef, value: str) -> None:
+    with pytest.raises(TemplateError, match="not a valid"):
+        blank_term("t", _dt(datatype), value)
+
+
+@pytest.mark.parametrize("value", ["NaN", "INF", "-INF", "1e400", 10**400])
+@pytest.mark.parametrize("datatype", [XSD.double, XSD.float])
+def test_a_float_blank_refuses_every_non_finite_value(datatype: URIRef, value: object) -> None:
+    # rdflib would write these as "nan" / "inf", which no XSD parser reads.
+    with pytest.raises(TemplateError, match="finite"):
+        blank_term("t", _dt(datatype), value)
+
+
+@pytest.mark.parametrize(
+    ("datatype", "value", "lexical"),
+    [
+        (XSD.integer, " 42 ", "42"),
+        (XSD.integer, "+5", "5"),
+        (XSD.decimal, "-0.50", "-0.50"),
+        (XSD.decimal, ".5", "0.5"),
+        (XSD.double, "1.5E3", "1500.0"),
+        (XSD.dateTime, "2024-02-29T10:00:00Z", "2024-02-29T10:00:00+00:00"),
+        (XSD.time, "10:30:00", "10:30:00"),
+        (XSD.boolean, "1", "true"),
+    ],
+)
+def test_strings_inside_the_xsd_lexical_space_are_accepted(
+    datatype: URIRef, value: str, lexical: str
+) -> None:
+    term = blank_term("t", _dt(datatype), value)
+    assert isinstance(term, Literal)
+    assert term.datatype == datatype
+    assert str(term) == lexical
+    assert _round_trip(term) == term

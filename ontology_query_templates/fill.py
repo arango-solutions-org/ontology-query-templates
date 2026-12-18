@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import datetime as dt
 import math
+import re
 from decimal import Decimal
 from typing import Any
 
@@ -37,6 +38,27 @@ _INTEGER_TYPES = frozenset(
         "unsignedByte",
     )
 )
+
+_INTEGER_LEX = r"[+-]?[0-9]+"
+_DECIMAL_LEX = r"[+-]?(?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+)"
+_FLOAT_LEX = rf"{_DECIMAL_LEX}(?:[Ee][+-]?[0-9]+)?|[+-]?INF|NaN"
+_YEAR_MONTH_DAY = r"-?(?:[1-9][0-9]{3,}|0[0-9]{3})-(?:0[1-9]|1[0-2])-(?:0[1-9]|[12][0-9]|3[01])"
+_TIME_OF_DAY = r"(?:(?:[01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9](?:\.[0-9]+)?|24:00:00(?:\.0+)?)"
+_TIMEZONE = r"(?:Z|[+-](?:(?:0[0-9]|1[0-3]):[0-5][0-9]|14:00))?"
+
+#: XSD 1.1 lexical spaces for the datatypes whose values rdflib reads with a
+#: lenient Python parser (``int("1_000")``, ``Decimal("NaN")``, an ISO date
+#: for a dateTime). A string for one of these must match before rdflib reads it.
+_LEXICAL = {
+    **{t: re.compile(_INTEGER_LEX) for t in _INTEGER_TYPES},
+    XSD.decimal: re.compile(_DECIMAL_LEX),
+    XSD.double: re.compile(_FLOAT_LEX),
+    XSD.float: re.compile(_FLOAT_LEX),
+    XSD.boolean: re.compile(r"true|false|1|0"),
+    XSD.date: re.compile(_YEAR_MONTH_DAY + _TIMEZONE),
+    XSD.dateTime: re.compile(f"{_YEAR_MONTH_DAY}T{_TIME_OF_DAY}{_TIMEZONE}"),
+    XSD.time: re.compile(_TIME_OF_DAY + _TIMEZONE),
+}
 
 _ESCAPES = {
     "\\": "\\\\",
@@ -102,7 +124,7 @@ def _literal_term(where: str, datatype: URIRef, value: Any) -> Literal:
         got = value.datatype or (RDF.langString if value.language else XSD.string)
         if got != datatype:
             raise TemplateError(f"{want}; got a literal of {got}")
-        if value.ill_typed:
+        if value.ill_typed or not _lexical_ok(str(value), datatype):
             raise TemplateError(f"{want}; {str(value)!r} is not a valid {datatype}")
         return value
     if isinstance(value, URIRef):
@@ -149,10 +171,26 @@ def _number(want: str, value: int | float | Decimal, datatype: URIRef) -> Litera
 
 
 def _checked(want: str, lexical: str, datatype: URIRef) -> Literal:
-    lit = Literal(lexical, datatype=datatype)
+    if not _lexical_ok(lexical, datatype):
+        raise TemplateError(f"{want}; {lexical!r} is not a valid {datatype}")
+    lit = Literal(lexical.strip() if datatype in _LEXICAL else lexical, datatype=datatype)
     if lit.ill_typed:
         raise TemplateError(f"{want}; {lexical!r} is not a valid {datatype}")
+    if isinstance(lit.value, float) and not math.isfinite(lit.value):
+        # rdflib writes these as "nan" / "inf", outside the XSD lexical space;
+        # a Python float NaN or infinity is refused the same way.
+        raise TemplateError(f"{want}; {lexical!r} is not a finite number")
     return lit
+
+
+def _lexical_ok(lexical: str, datatype: URIRef) -> bool:
+    """False if *lexical* is outside the XSD lexical space of *datatype*.
+
+    Datatypes without an entry in ``_LEXICAL`` are left to rdflib's own
+    check. Leading and trailing whitespace is allowed (XSD ``collapse``).
+    """
+    pattern = _LEXICAL.get(datatype)
+    return pattern is None or pattern.fullmatch(lexical.strip(" \t\n\r")) is not None
 
 
 def _escape(lexical: str) -> str:
