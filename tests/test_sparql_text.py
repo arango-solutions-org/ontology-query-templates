@@ -92,3 +92,20 @@ def test_sub_select_spans() -> None:
 def test_render_drops_comments_only() -> None:
     text = 'SELECT ?x WHERE { ?x <http://e/p#frag> "#not a comment" } # comment'
     assert render(tokenize(text)) == 'SELECT ?x WHERE { ?x <http://e/p#frag> "#not a comment" } '
+
+
+def test_a_comment_ended_by_a_bare_carriage_return_is_refused() -> None:
+    # rdflib reads a comment on to the next LF; SPARQL ends it at CR. The
+    # MINUS after the CR would be comment to the checker and query to the
+    # compiled output.
+    with pytest.raises(TemplateError, match="carriage return"):
+        tokenize("SELECT ?x WHERE { ?x ?p ?o # c\r MINUS { ?x ?p ?o }\n}")
+
+
+def test_a_comment_ended_by_crlf_or_lf_is_accepted() -> None:
+    for text in (
+        "SELECT ?x WHERE { ?x ?p ?o # c\r\n}",
+        "SELECT ?x WHERE { ?x ?p ?o # c\n}",
+        "SELECT ?x WHERE { ?x ?p ?o } # c",
+    ):
+        assert tokenize(text)[-1].kind in {"rbrace", "comment"}

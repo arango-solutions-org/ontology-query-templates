@@ -98,6 +98,15 @@ def tokenize(text: str) -> list[Token]:
         value = match.group()
         if kind == "other" and value in {'"', "'"}:
             raise TemplateError(f"unterminated string literal at offset {match.start()}")
+        if kind == "comment" and text[match.end() : match.end() + 1] == "\r":
+            if text[match.end() + 1 : match.end() + 2] != "\n":
+                # SPARQL ends a comment at CR or LF; rdflib reads on to the
+                # next LF. Text after a bare CR would be checked as comment
+                # by the parser and then compiled as query by this layer.
+                raise TemplateError(
+                    f"comment at offset {match.start()} ends at a carriage return "
+                    "with no line feed after it; end comments with LF or CRLF"
+                )
         tokens.append(Token(kind, value))
     return tokens
 

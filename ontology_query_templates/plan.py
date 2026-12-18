@@ -6,7 +6,8 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from rdflib import RDF, RDFS, Graph, URIRef
-from rdflib.plugins.sparql import prepareQuery
+from rdflib.plugins.sparql.algebra import translateQuery
+from rdflib.plugins.sparql.parser import parseQuery
 
 from ontology_query_templates._sparql_text import (
     Token,
@@ -29,7 +30,7 @@ from ontology_query_templates.model import (
     TemplateCatalog,
     TemplateError,
 )
-from ontology_query_templates.validate import check_template
+from ontology_query_templates.validate import check_template, refuse_forbidden_forms
 
 _MAX_DEPTH = 3
 
@@ -78,7 +79,8 @@ def compile_plan(
 
     *prefixes* adds declarations to those the templates make in their query
     and with ``sh:prefixes``; one prefix bound to two namespaces is an error.
-    The compiled query is parsed before it is returned.
+    The compiled query is parsed, and checked again for ``MINUS``,
+    ``SERVICE`` and ``VALUES``, before it is returned.
     """
     typecheck_plan(plan, catalog, ontology=ontology)
     ctx = _CompileContext()
@@ -87,9 +89,14 @@ def compile_plan(
     select, depth = _compile_node(plan.root, catalog, ctx, depth=1)
     sparql = f"{_prefix_block(ctx.prefixes)}{select}\n"
     try:
-        prepareQuery(sparql)
+        tree = parseQuery(sparql)
     except Exception as exc:  # noqa: BLE001 — rdflib raises parse and bare errors
         raise TemplateError(f"compiled plan does not parse: {exc}") from exc
+    refuse_forbidden_forms("compiled plan", tree)
+    try:
+        translateQuery(tree)
+    except Exception as exc:  # noqa: BLE001 — rdflib raises bare Exception here
+        raise TemplateError(f"compiled plan does not translate: {exc}") from exc
     return CompiledPlan(sparql=sparql, template_names=tuple(ctx.used), depth=depth)
 
 

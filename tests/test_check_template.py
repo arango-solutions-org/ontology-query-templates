@@ -262,3 +262,21 @@ def test_a_return_column_must_be_projected() -> None:
             _tmpl("SELECT ?x WHERE { ?x ?p ?o }", returns=(ReturnColumn(var="missing"),))
         )
     check_template(_tmpl("SELECT * WHERE { ?x ?p ?o }", returns=(ReturnColumn(var="x"),)))
+
+
+@pytest.mark.parametrize(
+    "hidden",
+    ["MINUS { ?x ?p ?o }", "SERVICE ?svc { ?x ?p ?o }", "VALUES ?x { 1 }"],
+)
+def test_a_form_hidden_behind_a_bare_carriage_return_is_refused(hidden: str) -> None:
+    # The parser reads "# c\r ..." as one comment up to the LF, so it never
+    # sees the form; the compiled query, which drops comments, would run it.
+    with pytest.raises(TemplateError, match="carriage return"):
+        check_template(_tmpl(f"SELECT ?x WHERE {{ ?x ?p ?o # c\r {hidden}\n}}"))
+
+
+def test_a_blank_hidden_behind_a_bare_carriage_return_is_refused() -> None:
+    with pytest.raises(TemplateError, match="carriage return"):
+        check_template(
+            _tmpl("SELECT ?x WHERE { ?x ?p ?o # c\r FILTER(?o = $acct)\n}", _blank("acct"))
+        )

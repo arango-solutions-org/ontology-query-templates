@@ -164,9 +164,7 @@ def _parse(template: QueryTemplate, declared: dict[str, str]) -> _Parsed:
         if isinstance(node, CompValue):
             if node.name == "pname":
                 used.add(str(node.get("prefix") or ""))
-            form = _FORBIDDEN_FORMS.get(node.name)
-            if form is not None:
-                raise TemplateError(f"{name}: {form} is not allowed in a template")
+            _refuse_forbidden_form(name, node)
         elif isinstance(node, Variable):
             variables.add(str(node))
         elif isinstance(node, URIRef):
@@ -191,6 +189,23 @@ def _parse(template: QueryTemplate, declared: dict[str, str]) -> _Parsed:
         variables=frozenset(variables),
         iris=frozenset(iris),
     )
+
+
+def refuse_forbidden_forms(name: str, tree: Any) -> None:
+    """Raise :class:`TemplateError` if parse tree *tree* holds MINUS, SERVICE or VALUES.
+
+    :func:`check_template` applies this to each template; ``compile_plan``
+    applies it again to the query it builds, so a form that reached the
+    compiled text by any other route is still refused.
+    """
+    _walk(tree, lambda node: _refuse_forbidden_form(name, node))
+
+
+def _refuse_forbidden_form(name: str, node: Any) -> None:
+    if isinstance(node, CompValue):
+        form = _FORBIDDEN_FORMS.get(node.name)
+        if form is not None:
+            raise TemplateError(f"{name}: {form} is not allowed in a template")
 
 
 def _walk(node: Any, visit: Callable[[Any], None]) -> None:

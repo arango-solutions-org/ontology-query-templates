@@ -436,3 +436,16 @@ def test_compile_runs_check_template() -> None:
     bad = _t("bad", "SELECT ?x WHERE { ?x ?p ?o MINUS { ?x ?p 1 } }")
     with pytest.raises(TemplateError, match="MINUS"):
         compile_plan(Plan.from_dict({"use": "bad"}), TemplateCatalog(templates=(bad,)))
+
+
+def test_compile_refuses_a_forbidden_form_that_reaches_the_compiled_query(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # Defence in depth: even if a template got past check_template, the
+    # compiled query is checked again for MINUS, SERVICE and VALUES.
+    import ontology_query_templates.plan as plan_module
+
+    monkeypatch.setattr(plan_module, "check_template", lambda _t: None)
+    bad = _t("bad", "SELECT ?x WHERE { ?x ?p ?o SERVICE <http://e/svc> { ?x ?p 1 } }")
+    with pytest.raises(TemplateError, match="compiled plan: SERVICE"):
+        compile_plan(Plan.from_dict({"use": "bad"}), TemplateCatalog(templates=(bad,)))
