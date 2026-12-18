@@ -48,7 +48,10 @@ class QueryTemplate:
     returns: tuple[ReturnColumn, ...] = ()
     examples: tuple[str, ...] = ()
     for_class: URIRef | None = None
-    approved: bool = True
+    #: Set only by a person's approval (ADR-0018 D6), or by
+    #: :func:`default_templates` for the automatic templates D6 lets serve
+    #: without one. Templates read from RDF load unapproved.
+    approved: bool = False
     #: ``(prefix, namespace)`` pairs from ``sh:prefixes`` (SHACL §5.2.1).
     prefixes: tuple[tuple[str, str], ...] = ()
 

@@ -38,3 +38,8 @@ def test_details_for_a_class_without_properties_checks() -> None:
     details = default_templates(ontology, class_iris=(PARTY,)).get("partyDetails")
     check_template(details)
     assert [r.var for r in details.returns] == ["instance"]
+
+
+def test_default_templates_are_approved_per_d6() -> None:
+    ontology = Graph().parse(FIXTURE, format="turtle")
+    assert all(t.approved for t in default_templates(ontology).templates)

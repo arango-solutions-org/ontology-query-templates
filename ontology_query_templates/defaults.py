@@ -29,7 +29,10 @@ def default_templates(
     * **one per object property** — given a ``C``, list linked values;
     * **details** — project datatype properties of a given ``C``.
 
-    These are candidates only: the fabric still runs D4 checks before serving.
+    Each is marked ``approved=True``: ADR-0018 D6 lets the automatic templates
+    serve without a person's approval. Approval is not the safety check: the
+    fabric still runs :func:`check_template` and its source checks (D4) on
+    each before it serves.
     """
     ns: URIRef = namespace if namespace is not None else URIRef(str(TQ))
     classes = class_iris or tuple(_declared_classes(ontology))

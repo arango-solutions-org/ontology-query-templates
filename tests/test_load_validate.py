@@ -62,6 +62,12 @@ def test_check_template_rejects_minus_with_blanks() -> None:
         check_template(tmpl)
 
 
+def test_loaded_templates_are_not_approved() -> None:
+    # ADR-0018 D6: only the automatic templates serve without a person's
+    # approval, and the vocabulary has no term that records one yet.
+    assert all(not t.approved for t in _catalog().templates)
+
+
 def test_sh_prefixes_are_loaded_and_make_the_query_parse() -> None:
     tmpl = _catalog().get("accountContracts")
     assert tmpl.prefixes == (("c", "https://example.org/onto#"),)
