@@ -29,6 +29,73 @@ Blanks use SHACL `sh:parameter` (`sh:path`, `sh:class` / `sh:datatype`); the
 query is `sh:select`; examples are `skos:example`. The blank named by
 `sh:path tq:account` is filled as `$account`.
 
+## Writing a template
+
+```turtle
+@prefix c:    <https://example.org/onto#> .
+@prefix tq:   <https://arango.ai/ns/ontology-query-templates#> .
+@prefix sh:   <http://www.w3.org/ns/shacl#> .
+@prefix skos: <http://www.w3.org/2004/02/skos/core#> .
+@prefix xsd:  <http://www.w3.org/2001/XMLSchema#> .
+@prefix owl:  <http://www.w3.org/2002/07/owl#> .
+
+# The prefixes the SPARQL uses. Turtle @prefix lines do not reach the query.
+<https://example.org/onto>
+    a owl:Ontology ;
+    sh:declare [ sh:prefix "c" ; sh:namespace "https://example.org/onto#"^^xsd:anyURI ] .
+
+c:Account tq:template tq:accountByName .
+
+tq:accountByName
+    a tq:QueryTemplate ;
+    sh:description "Find an account by name." ;
+    sh:prefixes <https://example.org/onto> ;
+    sh:parameter [ sh:path tq:name ; sh:datatype xsd:string ] ;
+    tq:returns [ tq:var "account" ; sh:class c:Account ] ;
+    skos:example "Which account is named Northwind?" ;
+    sh:select """
+      SELECT ?account WHERE {
+        ?account a c:Account ; c:name $name .
+      }
+    """ .
+```
+
+**Prefixes.** A prefix the query uses must be declared, either with
+`sh:prefixes` (SHACL §5.2.1: `sh:prefixes/owl:imports*/sh:declare`) or with a
+`PREFIX` line at the top of `sh:select`; otherwise write full IRIs. Turtle's
+own `@prefix` lines do not count, and neither do the prefixes rdflib binds by
+default (`xsd:` included). Use `QueryTemplate.sparql`, not `.select`, to run
+or parse a template: it puts the `sh:prefixes` declarations in front.
+
+**`check_template` refuses a template when:**
+
+- `sh:select` does not parse as SPARQL, is an update, or is not a `SELECT`;
+- it uses `MINUS`, `SERVICE` or `VALUES` (in any template, with blanks or
+  without), `BASE`, a `\u` codepoint escape, or an undeclared prefix;
+- a declared blank does not appear as `$name` (matched as a whole name, so
+  `$acctId` does not count for a blank `acct`), or a `$name` is not a declared
+  blank;
+- a blank is also written `?name`, is projected, is renamed with `AS`, or is
+  used inside a sub-query (SHACL 2017 Appendix A asks a sub-query to return
+  every blank, which a value written into the query cannot be);
+- a blank declares both `sh:class` and `sh:datatype`, neither, or a name that
+  is not a SPARQL variable name; or a `tq:returns` column is not projected.
+
+**Values for blanks.** A `sh:class` blank takes an absolute IRI. A
+`sh:datatype` blank takes a literal of exactly that datatype: an rdflib
+`Literal` must carry it; a string is read as that datatype's lexical form and
+must be well formed (a string for an `xsd:string` blank stays a string, even
+one that starts with `http`); a number, boolean or date must fit. Anything
+else raises `TemplateError`. Values are written into the query as RDF terms,
+escaped, so a brace, quote, backslash or newline in a value cannot change the
+query.
+
+**Approval.** Templates read from RDF load with `approved=False`. ADR-0018 D6
+lets only the automatic templates (`default_templates`) serve without a
+person's approval; the vocabulary has no term yet that records one for a
+loaded template. Approval is not the safety check: every template, automatic
+or not, must pass `check_template` and the fabric's source checks.
+
 ## Use
 
 Load templates, check them, compile a plan:
@@ -60,6 +127,11 @@ plan = Plan.from_dict({
 compiled = compile_plan(plan, catalog, ontology=g)
 print(compiled.sparql)
 ```
+
+`compile_plan` checks every template it uses, keeps the outer template's query
+whole, and joins each inner template as a sub-query that returns only its
+`output` column under a fresh variable name. The compiled query is parsed
+before it is returned.
 
 Build the automatic per-class templates and describe them for a model prompt:
 
