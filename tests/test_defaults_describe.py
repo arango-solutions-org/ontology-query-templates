@@ -3,6 +3,7 @@ from __future__ import annotations
 import re
 from pathlib import Path
 
+import pytest
 from rdflib import Graph, URIRef
 from rdflib.plugins.sparql import prepareQuery
 
@@ -11,6 +12,7 @@ from ontology_query_templates import (
     default_templates,
     describe_templates,
 )
+from ontology_query_templates.model import TemplateError
 
 FIXTURE = Path(__file__).parent / "fixtures" / "account_contracts.ttl"
 ACCOUNT = URIRef("https://example.org/onto#Account")
@@ -99,3 +101,25 @@ def test_details_for_a_class_without_properties_checks() -> None:
 def test_default_templates_are_approved_per_d6() -> None:
     ontology = Graph().parse(FIXTURE, format="turtle")
     assert all(t.approved for t in default_templates(ontology).templates)
+
+
+@pytest.mark.parametrize(
+    "triples",
+    [
+        # A property IRI that, written raw, adds "?related ?anyP ?anyO" and
+        # comments out the rest: an approved template returning every subject.
+        "<http://e/A> a owl:Class .\n"
+        r"<http://e/p\u003E ?r0 . ?related ?anyP ?anyO \u0023> a owl:ObjectProperty ;"
+        " rdfs:domain <http://e/A> ; rdfs:range <http://e/A> .",
+        r"<http://e/A\u003E \u007D UNION \u007B ?item ?p ?o> a owl:Class .",
+        "<http://e/A> a owl:Class .\n"
+        r"<http://e/d\u003E ?x \u007D> a owl:DatatypeProperty ; rdfs:domain <http://e/A> .",
+    ],
+)
+def test_an_ontology_iri_that_is_not_writable_is_refused_not_pasted(triples: str) -> None:
+    ttl = (
+        "@prefix owl: <http://www.w3.org/2002/07/owl#> .\n"
+        "@prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .\n" + triples
+    )
+    with pytest.raises(TemplateError, match="not an absolute IRI"):
+        default_templates(Graph().parse(data=ttl, format="turtle"))

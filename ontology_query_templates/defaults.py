@@ -9,6 +9,7 @@ from dataclasses import replace
 from rdflib import OWL, RDF, RDFS, Graph, URIRef
 from rdflib.namespace import XSD
 
+from ontology_query_templates.fill import sparql_term
 from ontology_query_templates.model import (
     Parameter,
     QueryTemplate,
@@ -37,6 +38,11 @@ def default_templates(
     serve without a person's approval. Approval is not the safety check: the
     fabric still runs :func:`check_template` and its source checks (D4) on
     each before it serves.
+
+    Class and property IRIs are written into the queries as SPARQL IRIs; one
+    that cannot be (a space, ``>``, ``{`` and the like, which Turtle's
+    ``\\u`` escapes allow) raises :class:`TemplateError` rather than
+    becoming query text.
 
     Two classes (or two properties of one class) with the same local name
     would make the same template name; each of those names gets a short,
@@ -86,7 +92,7 @@ def _by_name(ns: URIRef, cls: URIRef, local: str) -> QueryTemplate:
     iri = URIRef(str(ns) + f"{_camel(local)}ByName")
     select = (
         "SELECT ?item WHERE {\n"
-        f"  ?item a <{cls}> .\n"
+        f"  ?item a {sparql_term(cls)} .\n"
         "  {\n"
         "    ?item <http://www.w3.org/2000/01/rdf-schema#label> $name\n"
         "  } UNION {\n"
@@ -117,7 +123,7 @@ def _details(ontology: Graph, ns: URIRef, cls: URIRef, local: str) -> QueryTempl
         # ?item and $item would be one variable; check_template refuses that.
         select = (
             "SELECT ?instance WHERE {\n"
-            f"  ?instance a <{cls}> .\n"
+            f"  ?instance a {sparql_term(cls)} .\n"
             "  FILTER(sameTerm(?instance, $item))\n"
             "}"
         )
@@ -126,11 +132,12 @@ def _details(ontology: Graph, ns: URIRef, cls: URIRef, local: str) -> QueryTempl
         names = _var_names([_local_name(p) for p, _ in props], taken={"item"})
         projections = " ".join(f"?{n}" for n in names)
         triples = "\n".join(
-            f"  OPTIONAL {{ $item <{p}> ?{n} }}" for (p, _), n in zip(props, names, strict=True)
+            f"  OPTIONAL {{ $item {sparql_term(p)} ?{n} }}"
+            for (p, _), n in zip(props, names, strict=True)
         )
         select = (
             f"SELECT {projections} WHERE {{\n"
-            f"  $item a <{cls}> .\n"
+            f"  $item a {sparql_term(cls)} .\n"
             f"{triples}\n"
             "}"
         )
@@ -159,7 +166,7 @@ def _link(
     prop_camel = _camel(prop_local)
     link_name = f"{_camel(local)}{prop_camel[:1].upper()}{prop_camel[1:]}"
     iri = URIRef(str(ns) + link_name)
-    select = f"SELECT ?related WHERE {{\n  $item <{prop}> ?related .\n}}"
+    select = f"SELECT ?related WHERE {{\n  $item {sparql_term(prop)} ?related .\n}}"
     return QueryTemplate(
         iri=iri,
         local_name=_local_name(iri),
