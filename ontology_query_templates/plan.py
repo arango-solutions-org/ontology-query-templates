@@ -2,22 +2,36 @@
 
 from __future__ import annotations
 
-import re
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any
 
 from rdflib import RDF, RDFS, Graph, URIRef
+from rdflib.plugins.sparql import prepareQuery
 
+from ontology_query_templates._sparql_text import (
+    Token,
+    is_iri,
+    matching_brace,
+    prologue,
+    render,
+    select_index,
+    significant,
+    tokenize,
+    var_names,
+    where_open,
+)
+from ontology_query_templates.fill import blank_term, sparql_term
 from ontology_query_templates.model import (
+    Parameter,
     Plan,
     PlanNode,
     QueryTemplate,
     TemplateCatalog,
     TemplateError,
 )
+from ontology_query_templates.validate import check_template
 
 _MAX_DEPTH = 3
-_PLACEHOLDER_RE = re.compile(r"\$(\w+)\b")
 
 
 @dataclass(frozen=True, slots=True)
@@ -52,17 +66,31 @@ def compile_plan(
 ) -> CompiledPlan:
     """Type-check *plan* and compile it to one SPARQL ``SELECT``.
 
-    Inner templates become sub-queries; a blank filled by an inner step is
-    replaced by that step's chosen output variable. Literal inputs are written
-    with :meth:`rdflib.term.Literal.n3` / URI ``n3()`` so values are never
-    pasted as raw text (D4).
+    Every template the plan uses must pass :func:`check_template`. The root
+    template's query is kept whole (projection, modifiers and all). An inner
+    template becomes a sub-query that returns only its chosen ``output``
+    column, under a fresh variable name that fills the outer blank; it joins
+    the outer query's WHERE group as its first member. A literal input is
+    checked against the blank's type and written as an RDF term
+    (:func:`ontology_query_templates.fill.sparql_term`), so values are never
+    pasted in as raw text (D4). An optional blank left unfilled becomes an
+    ordinary variable; any other ``$name`` left in the query is an error.
+
+    *prefixes* adds declarations to those the templates make in their query
+    and with ``sh:prefixes``; one prefix bound to two namespaces is an error.
+    The compiled query is parsed before it is returned.
     """
     typecheck_plan(plan, catalog, ontology=ontology)
-    used: list[str] = []
-    select, _projected, depth = _compile_node(plan.root, catalog, used, depth=1)
-    prefix_block = _prefix_block(prefixes or {})
-    sparql = f"{prefix_block}{select}\n" if prefix_block else f"{select}\n"
-    return CompiledPlan(sparql=sparql, template_names=tuple(used), depth=depth)
+    ctx = _CompileContext()
+    for prefix, namespace in (prefixes or {}).items():
+        ctx.declare(prefix, namespace, "the prefixes argument")
+    select, depth = _compile_node(plan.root, catalog, ctx, depth=1)
+    sparql = f"{_prefix_block(ctx.prefixes)}{select}\n"
+    try:
+        prepareQuery(sparql)
+    except Exception as exc:  # noqa: BLE001 — rdflib raises parse and bare errors
+        raise TemplateError(f"compiled plan does not parse: {exc}") from exc
+    return CompiledPlan(sparql=sparql, template_names=tuple(ctx.used), depth=depth)
 
 
 def _check_node(
@@ -82,6 +110,7 @@ def _check_node(
     if node.use in seen:
         raise TemplateError(f"template cannot call itself: {node.use}")
     tmpl = catalog.get(node.use)
+    check_template(tmpl)
     next_seen = seen | {node.use}
     param_by_name = {p.name: p for p in tmpl.parameters}
     for name, child in node.inputs.items():
@@ -93,145 +122,161 @@ def _check_node(
                 child, catalog, ontology, depth=depth + 1, seen=next_seen
             )
             assert child_tmpl is not None
-            out_name = child.output
-            if out_name is None:
-                raise TemplateError(
-                    f"{child_tmpl.local_name}: nested use needs 'output' naming the column"
-                )
-            out_col = next((r for r in child_tmpl.returns if r.var == out_name), None)
-            if out_col is None:
-                raise TemplateError(
-                    f"{child_tmpl.local_name}: no return column '{out_name}'"
-                )
-            if param.class_iri is not None:
-                if out_col.class_iri is None:
-                    raise TemplateError(
-                        f"{child_tmpl.local_name}.{out_name} has no class; "
-                        f"cannot fill {tmpl.local_name}.{name}"
-                    )
-                if not _compatible_class(out_col.class_iri, param.class_iri, ontology):
-                    raise TemplateError(
-                        f"{out_col.class_iri} cannot fill blank wanting {param.class_iri}"
-                    )
-            if param.datatype is not None and out_col.datatype is not None:
-                if param.datatype != out_col.datatype:
-                    raise TemplateError(
-                        f"datatype {out_col.datatype} cannot fill blank wanting {param.datatype}"
-                    )
-        elif param.class_iri is not None and isinstance(child, PlanNode) and child.is_literal:
-            # Literals fill datatype blanks; a class blank needs a nested template
-            # (or a URI literal — accepted as opaque and checked at run time).
-            if not isinstance(child.value, str) or not str(child.value).startswith("http"):
-                raise TemplateError(
-                    f"{tmpl.local_name}.{name} wants class {param.class_iri}; "
-                    "pass a nested template (or an IRI string)"
-                )
+            _check_nested_fill(tmpl, param, child, child_tmpl, ontology)
+        else:
+            # A literal input: the same check compile_plan applies when it
+            # writes the value, so a plan that type-checks also compiles.
+            blank_term(tmpl.local_name, param, _literal_value(child))
     for param in tmpl.parameters:
         if not param.optional and param.name not in node.inputs:
             raise TemplateError(f"{tmpl.local_name}: missing required input '{param.name}'")
     return tmpl
 
 
+def _check_nested_fill(
+    tmpl: QueryTemplate,
+    param: Parameter,
+    child: PlanNode,
+    child_tmpl: QueryTemplate,
+    ontology: Graph | None,
+) -> None:
+    name = param.name
+    out_name = child.output
+    if out_name is None:
+        raise TemplateError(
+            f"{child_tmpl.local_name}: nested use needs 'output' naming the column"
+        )
+    out_col = next((r for r in child_tmpl.returns if r.var == out_name), None)
+    if out_col is None:
+        raise TemplateError(f"{child_tmpl.local_name}: no return column '{out_name}'")
+    if param.class_iri is not None:
+        if out_col.class_iri is None:
+            raise TemplateError(
+                f"{child_tmpl.local_name}.{out_name} has no class; "
+                f"cannot fill {tmpl.local_name}.{name}"
+            )
+        if not _compatible_class(out_col.class_iri, param.class_iri, ontology):
+            raise TemplateError(
+                f"{out_col.class_iri} cannot fill blank wanting {param.class_iri}"
+            )
+    if param.datatype is not None:
+        if out_col.datatype is None:
+            raise TemplateError(
+                f"{child_tmpl.local_name}.{out_name} has no datatype; "
+                f"cannot fill {tmpl.local_name}.{name}"
+            )
+        if param.datatype != out_col.datatype:
+            raise TemplateError(
+                f"datatype {out_col.datatype} cannot fill blank wanting {param.datatype}"
+            )
+
+
+def _literal_value(child: PlanNode | Any) -> Any:
+    return child.value if isinstance(child, PlanNode) else child
+
+
+@dataclass(slots=True)
+class _CompileContext:
+    """State shared across one plan's compilation."""
+
+    used: list[str] = field(default_factory=list)
+    prefixes: dict[str, str] = field(default_factory=dict)
+    _counter: int = 0
+
+    def declare(self, prefix: str, namespace: str, source: str) -> None:
+        if not is_iri(namespace):
+            raise TemplateError(
+                f"prefix '{prefix}' from {source} is not an absolute IRI: {namespace!r}"
+            )
+        known = self.prefixes.get(prefix)
+        if known is not None and known != namespace:
+            raise TemplateError(
+                f"prefix '{prefix}' is bound to <{known}> and, by {source}, to <{namespace}>"
+            )
+        self.prefixes[prefix] = namespace
+
+    def fresh(self, base: str, taken: set[str]) -> str:
+        while True:
+            self._counter += 1
+            candidate = f"oqt{self._counter}_{base}"
+            if candidate not in taken:
+                return candidate
+
+
 def _compile_node(
     node: PlanNode,
     catalog: TemplateCatalog,
-    used: list[str],
+    ctx: _CompileContext,
     *,
     depth: int,
-) -> tuple[str, tuple[str, ...], int]:
+) -> tuple[str, int]:
+    """Compile *node* to SELECT text without a prologue; return it and its depth."""
     if node.is_literal:
         raise TemplateError("root of a plan must use a template")
     assert node.use is not None
     tmpl = catalog.get(node.use)
-    used.append(tmpl.local_name)
-    max_depth = depth
-    bindings: dict[str, str] = {}
-    inner_blocks: list[str] = []
+    ctx.used.append(tmpl.local_name)
+    for prefix, namespace in tmpl.prefixes:
+        ctx.declare(prefix, namespace, f"{tmpl.local_name} (sh:prefixes)")
+    tokens = tokenize(tmpl.select)
+    declared, _has_base, body_at = prologue(tokens)
+    for prefix, namespace in declared.items():
+        ctx.declare(prefix, namespace, f"{tmpl.local_name} (PREFIX)")
+    body = tokens[body_at:]
+    dollar, question = var_names(body)
+    taken = dollar | question
+    param_by_name = {p.name: p for p in tmpl.parameters}
 
+    max_depth = depth
+    replacements: dict[str, str] = {}
+    inner_blocks: list[str] = []
     for name, child in node.inputs.items():
         if isinstance(child, PlanNode) and not child.is_literal:
-            block, _projected, child_depth = _compile_node(
-                child, catalog, used, depth=depth + 1
-            )
+            inner, child_depth = _compile_node(child, catalog, ctx, depth=depth + 1)
             max_depth = max(max_depth, child_depth)
             assert child.output is not None
-            # Sub-query projects at least the output var; bind blank to that var.
-            bindings[name] = child.output
-            # Ensure the sub-query projects the output variable.
-            inner_blocks.append(f"{{\n{block}\n}}")
+            fresh = ctx.fresh(child.output, taken)
+            taken.add(fresh)
+            inner_blocks.append(
+                f"{{ SELECT (?{child.output} AS ?{fresh}) WHERE {{\n{inner}\n}} }}"
+            )
+            replacements[name] = f"?{fresh}"
         else:
-            lit = child.value if isinstance(child, PlanNode) else child
-            bindings[name] = _sparql_term(lit)
+            term = blank_term(tmpl.local_name, param_by_name[name], _literal_value(child))
+            replacements[name] = sparql_term(term)
+    for param in tmpl.parameters:
+        if param.optional and param.name not in replacements:
+            replacements[param.name] = f"?{param.name}"
 
-    body = _apply_bindings(tmpl.select, bindings)
-    # Strip the outer SELECT ... WHERE { } from the template so we can nest it.
-    inner = _where_body(body)
-    projected = tuple(r.var for r in tmpl.returns) or _select_vars(tmpl.select)
-    parts = inner_blocks + [inner]
-    combined = "\n".join(parts)
-    # Re-wrap as a SELECT projecting this template's returns.
-    select_vars = " ".join(f"?{v}" for v in projected)
-    wrapped = f"SELECT {select_vars} WHERE {{\n{combined}\n}}"
-    return wrapped, projected, max_depth
-
-
-def _apply_bindings(select: str, bindings: dict[str, str]) -> str:
-    def repl(match: re.Match[str]) -> str:
-        name = match.group(1)
-        if name not in bindings:
-            return match.group(0)
-        value = bindings[name]
-        if value.startswith("?"):
-            return value
-        if value.startswith("<") or value.startswith('"') or value.startswith("'"):
-            return value
-        # Variable name without ? — treat as var.
-        if re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", value):
-            return f"?{value}"
-        return value
-
-    return _PLACEHOLDER_RE.sub(repl, select)
+    filled: list[Token] = []
+    for tok in body:
+        if tok.is_blank:
+            if tok.var_name not in replacements:
+                raise TemplateError(f"{tmpl.local_name}: blank {tok.text} is not filled")
+            filled.append(Token("var", replacements[tok.var_name]))
+        else:
+            filled.append(tok)
+    if inner_blocks:
+        filled = _join_first(filled, "\n".join(inner_blocks))
+    return render(filled).strip(), max_depth
 
 
-def _where_body(select: str) -> str:
-    """Return the group graph pattern inside the outermost WHERE."""
-    match = re.search(r"\bWHERE\s*\{", select, re.IGNORECASE)
-    if not match:
-        raise TemplateError("template SELECT has no WHERE clause")
-    start = match.end() - 1
-    depth = 0
-    for i, ch in enumerate(select[start:], start=start):
-        if ch == "{":
-            depth += 1
-        elif ch == "}":
-            depth -= 1
-            if depth == 0:
-                return select[start + 1 : i].strip()
-    raise TemplateError("template SELECT has unbalanced braces")
-
-
-def _select_vars(select: str) -> tuple[str, ...]:
-    match = re.search(r"SELECT\s+(.*?)\s+WHERE", select, re.IGNORECASE | re.DOTALL)
-    if not match:
-        return ()
-    clause = match.group(1).strip()
-    if clause == "*":
-        return ()
-    return tuple(v.lstrip("?") for v in re.findall(r"\?([A-Za-z_][A-Za-z0-9_]*)", clause))
-
-
-def _sparql_term(value: Any) -> str:
-    from rdflib import Literal
-
-    if isinstance(value, URIRef):
-        return value.n3()
-    if isinstance(value, str) and value.startswith(("http://", "https://")):
-        return URIRef(value).n3()
-    if isinstance(value, bool):
-        return Literal(value).n3()
-    if isinstance(value, (int, float)):
-        return Literal(value).n3()
-    return Literal(value).n3()
+def _join_first(tokens: list[Token], block: str) -> list[Token]:
+    """Put *block* first in the query's WHERE group, so it joins the whole group."""
+    open_at = where_open(tokens, select_index(tokens))
+    first = significant(tokens, open_at + 1)
+    if first < len(tokens) and tokens[first].is_keyword("SELECT"):
+        # The WHERE group is itself a sub-query; a group may not hold a
+        # sub-query beside other patterns, so wrap it in its own group.
+        close_at = matching_brace(tokens, open_at)
+        return [
+            *tokens[: open_at + 1],
+            Token("other", f"\n{block}\n{{"),
+            *tokens[open_at + 1 : close_at],
+            Token("other", "\n}"),
+            *tokens[close_at:],
+        ]
+    return [*tokens[: open_at + 1], Token("other", f"\n{block}\n"), *tokens[open_at + 1 :]]
 
 
 def _compatible_class(got: URIRef, want: URIRef, ontology: Graph | None) -> bool:
