@@ -142,11 +142,31 @@ before it is returned.
 Build the automatic per-class templates and describe them for a model prompt:
 
 ```python
-from ontology_query_templates import default_templates, describe_templates
+from ontology_query_templates import KeyLink, default_templates, describe_templates
 
-catalog = default_templates(ontology)
+catalog = default_templates(ontology, key_links=links)
 print(describe_templates(catalog))
 ```
+
+For each class the automatic templates are:
+
+- **a search by name** on each of the class's own datatype properties whose
+  name ends in `name` (`accountByName` for `c:accountName`; `contactByFullName`
+  and `contactByNickname` when a class has two). The query names the
+  property, so a source that maps no `rdfs:label` and takes no variable
+  predicate can still answer it. A class with no such property gets none;
+- **its details**: its datatype properties, for a given instance;
+- **each object property, both ways**: what a given instance links to, and,
+  when the property's range is a class, which instances link to a given one
+  (`accountFromContractViaAccount`).
+
+`key_links` adds links the ontology does not hold as object properties: a
+`KeyLink(from_class, from_property, to_class, to_property)` says a
+`from_class`'s `from_property` holds the value a `to_class`'s `to_property`
+holds, such as an `accountId` on a usage record and on an account. Each gives
+two templates, one each way (`usageToAccountViaAccountId`,
+`accountFromUsageViaAccountId`). The caller declares them; the library reads
+no database.
 
 ## What this library does not do
 

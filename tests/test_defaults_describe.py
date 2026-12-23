@@ -52,6 +52,8 @@ a:start_date a owl:DatatypeProperty ; rdfs:domain a:Contract ; rdfs:range xsd:da
 a:item a owl:DatatypeProperty ; rdfs:domain a:Contract ; rdfs:range xsd:string .
 a:owner a owl:ObjectProperty ; rdfs:domain a:Contract ; rdfs:range a:Account .
 b:owner a owl:ObjectProperty ; rdfs:domain a:Contract ; rdfs:range b:Account .
+a:name a owl:DatatypeProperty ; rdfs:domain a:Account ; rdfs:range xsd:string .
+b:name a owl:DatatypeProperty ; rdfs:domain b:Account ; rdfs:range xsd:string .
 """
 
 
