@@ -65,6 +65,7 @@ def compile_plan(
     *,
     ontology: Graph | None = None,
     prefixes: dict[str, str] | None = None,
+    inline_flat: bool = False,
 ) -> CompiledPlan:
     """Type-check *plan* and compile it to one SPARQL ``SELECT``.
 
@@ -80,6 +81,17 @@ def compile_plan(
 
     *prefixes* adds declarations to those the templates make in their query
     and with ``sh:prefixes``; one prefix bound to two namespaces is an error.
+
+    *inline_flat* joins an inner template whose query is **flat** into the
+    outer WHERE group directly, instead of as a sub-query: a plain projection
+    of variables (no ``DISTINCT``, ``REDUCED`` or expressions), a WHERE group
+    of triple patterns and ``FILTER``s with no nested group and no ``BIND``,
+    and nothing after it (no ``GROUP BY``, ``HAVING``, ``ORDER BY``, ``LIMIT``
+    or ``OFFSET``). Each of its variables gets a fresh name, and its
+    ``output`` column takes the name that fills the outer blank, so the
+    result is the same join a sub-query gives, written as one group. A
+    consumer that cannot run a sub-query across its sources can still run
+    the plan. An inner template that is not flat stays a sub-query.
     The compiled query is parsed, and checked again for ``MINUS``,
     ``SERVICE`` and ``VALUES``, before it is returned.
     """
@@ -87,6 +99,7 @@ def compile_plan(
     ctx = _CompileContext()
     for prefix, namespace in (prefixes or {}).items():
         ctx.declare(prefix, namespace, "the prefixes argument")
+    ctx.inline_flat = inline_flat
     select, depth = _compile_node(plan.root, catalog, ctx, depth=1)
     sparql = f"{_prefix_block(ctx.prefixes)}{select}\n"
     try:
@@ -189,6 +202,7 @@ class _CompileContext:
 
     used: list[str] = field(default_factory=list)
     prefixes: dict[str, str] = field(default_factory=dict)
+    inline_flat: bool = False
     _counter: int = 0
 
     def declare(self, prefix: str, namespace: str, source: str) -> None:
@@ -237,6 +251,12 @@ def _compile_node(
     taken = dollar | question
     param_by_name = {p.name: p for p in tmpl.parameters}
 
+    # ``SELECT *`` (or ``COUNT(DISTINCT *)``) would see an inlined template's
+    # own variables, which a sub-query hides; such a template keeps sub-queries.
+    select_at = select_index(tokens, body_at)
+    star = any(t.text == "*" for t in tokens[select_at + 1 : where_open(tokens, select_at)])
+    inline = ctx.inline_flat and not star
+
     max_depth = depth
     replacements: dict[str, str] = {}
     inner_blocks: list[str] = []
@@ -247,9 +267,13 @@ def _compile_node(
             assert child.output is not None
             fresh = ctx.fresh(child.output, taken)
             taken.add(fresh)
-            inner_blocks.append(
-                f"{{ SELECT (?{child.output} AS ?{fresh}) WHERE {{\n{inner}\n}} }}"
-            )
+            flat = _flat_body(inner) if inline else None
+            if flat is not None:
+                inner_blocks.append(_inlined(flat, child.output, fresh, ctx, taken))
+            else:
+                inner_blocks.append(
+                    f"{{ SELECT (?{child.output} AS ?{fresh}) WHERE {{\n{inner}\n}} }}"
+                )
             replacements[name] = f"?{fresh}"
         else:
             term = blank_term(tmpl.local_name, param_by_name[name], _literal_value(child))
@@ -269,6 +293,60 @@ def _compile_node(
     if inner_blocks:
         filled = _join_first(filled, "\n".join(inner_blocks))
     return render(filled).strip(), max_depth
+
+
+#: Words that follow a flat query's WHERE group or start a form inlining could
+#: change the meaning of; with any of them the inner template stays a sub-query.
+#: (VALUES needs no entry: :func:`check_template` refuses it in any template.)
+_NOT_FLAT = frozenset(
+    {"DISTINCT", "REDUCED", "GROUP", "HAVING", "ORDER", "LIMIT", "OFFSET", "BIND"}
+)
+
+
+def _flat_body(select: str) -> list[Token] | None:
+    """The WHERE group's tokens, between its braces, when *select* is flat
+    (see :func:`compile_plan`'s *inline_flat*); otherwise ``None``."""
+    tokens = tokenize(select)
+    _declared, _has_base, body_at = prologue(tokens)
+    select_at = select_index(tokens, body_at)
+    open_at = where_open(tokens, select_at)
+    close_at = matching_brace(tokens, open_at)
+    for tok in tokens[select_at + 1 : open_at]:
+        if tok.kind in {"ws", "comment", "var"} or tok.is_keyword("WHERE"):
+            continue
+        return None  # DISTINCT, REDUCED, *, or a projected expression
+    if significant(tokens, close_at + 1) < len(tokens):
+        return None  # a solution modifier follows the group
+    body = tokens[open_at + 1 : close_at]
+    for tok in body:
+        if tok.kind in {"lbrace", "rbrace"}:
+            return None  # OPTIONAL, UNION, MINUS, a sub-query, EXISTS, ...
+        if tok.kind == "word" and tok.text.upper() in _NOT_FLAT:
+            return None
+    return body
+
+
+def _inlined(
+    body: list[Token], output: str, fresh: str, ctx: _CompileContext, taken: set[str]
+) -> str:
+    """*body* with every variable renamed: *output* to *fresh*, each other to a
+    new name no other part of the query uses, so the inner template's own
+    variables cannot meet the outer query's."""
+    names: dict[str, str] = {output: fresh}
+    renamed: list[Token] = []
+    for tok in body:
+        if tok.kind != "var":
+            renamed.append(tok)
+            continue
+        name = tok.var_name
+        if name not in names:
+            names[name] = ctx.fresh(name, taken)
+            taken.add(names[name])
+        renamed.append(Token("var", f"?{names[name]}"))
+    # render() drops comments, so the dot added here cannot land in one.
+    text = render(renamed).strip()
+    # The outer group's own patterns follow: end the inlined ones with a dot.
+    return f"{text.removesuffix('.').rstrip()} ."
 
 
 def _join_first(tokens: list[Token], block: str) -> list[Token]:

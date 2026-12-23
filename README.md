@@ -139,6 +139,17 @@ whole, and joins each inner template as a sub-query that returns only its
 `output` column under a fresh variable name. The compiled query is parsed
 before it is returned.
 
+A system that cannot run a sub-query everywhere — a federation that runs one
+only where the whole query reads one source — can pass `inline_flat=True`.
+An inner template whose query is flat then joins the outer group directly:
+its projection is plain variables (no `DISTINCT`, `REDUCED`, expression or
+`*`), its WHERE group holds only triple patterns and `FILTER`s (no nested
+group, no `BIND`), and nothing follows the group (no `GROUP BY`, `HAVING`,
+`ORDER BY`, `LIMIT` or `OFFSET`). Each of its variables is renamed fresh and
+its `output` column takes the name that fills the outer blank, so the answers
+are the sub-query's, row for row. An inner template that is not flat, or one
+nested in an outer template that projects `*`, stays a sub-query.
+
 Build the automatic per-class templates and describe them for a model prompt:
 
 ```python
