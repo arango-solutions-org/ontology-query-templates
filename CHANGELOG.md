@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- `compile_plan(..., inline_flat=True)` joins a flat inner template into the
+  outer query's group instead of as a sub-query, with its variables renamed
+  fresh; the answers are the same row for row. The default is unchanged. A
+  system that runs a sub-query only on one source (contextual-data-fabric's
+  federation planner) can run a nested plan this way. See the README for
+  what counts as flat.
+
 Automatic templates a federation can plan, and links declared as shared keys
 (contextual-data-fabric#558).
 
