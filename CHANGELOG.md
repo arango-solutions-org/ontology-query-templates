@@ -2,6 +2,23 @@
 
 ## Unreleased
 
+Automatic templates a federation can plan, and links declared as shared keys
+(contextual-data-fabric#558).
+
+- The search by name now names the class's own `*name` datatype property
+  (`?item a C ; c:accountName $name`) instead of matching `rdfs:label` or any
+  property whose IRI ends in `name` through a variable predicate. A source
+  that maps no `rdfs:label`, or refuses a variable predicate, can answer it.
+  A class with several such properties gets one template each
+  (`contactByFullName`); one with none gets no search by name, where it used
+  to get one that matched only labels.
+- Each object property whose range is a class also gives the inverse
+  template: given a `D`, list the `C` that link to it
+  (`dFromCVia<Property>`).
+- `default_templates(..., key_links=...)` takes `KeyLink` declarations, links
+  held as a shared key value rather than an object property, and makes a
+  template each way from each.
+
 Fixes from the review in #1. Some templates that passed `check_template`
 before are now refused; see the README for the full list of checks.
 

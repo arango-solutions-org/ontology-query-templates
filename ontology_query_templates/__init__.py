@@ -19,6 +19,7 @@ from ontology_query_templates.defaults import default_templates
 from ontology_query_templates.describe import describe_templates
 from ontology_query_templates.load import load_templates
 from ontology_query_templates.model import (
+    KeyLink,
     Parameter,
     Plan,
     PlanNode,
@@ -35,6 +36,7 @@ __version__ = "0.1.0"
 
 __all__ = [
     "TQ",
+    "KeyLink",
     "Parameter",
     "Plan",
     "PlanNode",

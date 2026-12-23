@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import re
+from collections.abc import Iterable
 from dataclasses import replace
 
 from rdflib import OWL, RDF, RDFS, Graph, URIRef
@@ -11,6 +12,7 @@ from rdflib.namespace import XSD
 
 from ontology_query_templates.fill import sparql_term
 from ontology_query_templates.model import (
+    KeyLink,
     Parameter,
     QueryTemplate,
     ReturnColumn,
@@ -24,15 +26,32 @@ def default_templates(
     *,
     namespace: URIRef | None = None,
     class_iris: tuple[URIRef, ...] | None = None,
+    key_links: Iterable[KeyLink] = (),
 ) -> TemplateCatalog:
     """Build the automatic templates for each OWL/RDFS class in *ontology*.
 
     For each class ``C``:
 
-    * **byName** — find instances whose ``rdfs:label`` or a ``*name*`` property
-      matches a string blank;
-    * **one per object property** — given a ``C``, list linked values;
+    * **by name** — for each of ``C``'s own datatype properties whose local
+      name ends in ``name`` (``name``, ``accountName``, ``fullName``), find the
+      ``C`` whose value equals a string blank. The template is ``cByName``
+      when ``C`` has one such property and ``cBy<Property>`` for each when it
+      has several; a class with none gets no search by name. The query names
+      the property: there is no variable predicate and no ``rdfs:label``,
+      which a source that maps neither cannot answer;
+    * **one per object property, each way** — given a ``C``, list what it
+      links to (``cProp``); and, for an object property whose range is a
+      class ``D``, given a ``D``, list the ``C`` that link to it
+      (``dFromCVia<Prop>``);
     * **details** — project datatype properties of a given ``C``.
+
+    *key_links* adds templates for links declared as a shared key rather
+    than as an object property: a ``from_class`` whose ``from_property``
+    holds the same value as a ``to_class``'s ``to_property``. Each gives two
+    templates, one each way: given a ``from_class``, list the ``to_class``
+    it refers to (``fromToToVia<FromProperty>``), and given a ``to_class``,
+    list the ``from_class`` that refer to it (``toFromFromVia<FromProperty>``).
+    The library reads no database: the caller passes the links it declares.
 
     Each is marked ``approved=True``: ADR-0018 D6 lets the automatic templates
     serve without a person's approval. Approval is not the safety check: the
@@ -53,16 +72,22 @@ def default_templates(
     made: list[tuple[QueryTemplate, str]] = []
     for cls in classes:
         local = _local_name(cls)
-        made.append((_by_name(ns, cls, local), str(cls)))
+        names = _name_properties(ontology, cls)
+        for prop in names:
+            made.append((_by_name(ns, cls, local, prop, only=len(names) == 1), f"{cls} {prop}"))
         made.append((_details(ontology, ns, cls, local), str(cls)))
         for prop, rng in _object_properties(ontology, cls):
             made.append((_link(ns, cls, local, prop, rng), f"{cls} {prop}"))
+            if rng is not None:
+                made.append((_inverse_link(ns, cls, local, prop, rng), f"{rng} {prop} {cls}"))
+    wanted = set(classes)
+    for link in key_links:
+        if link.from_class in wanted or link.to_class in wanted:
+            made.extend(_key_links(ns, link))
     return TemplateCatalog(templates=_unique_names(ns, made))
 
 
-def _unique_names(
-    ns: URIRef, made: list[tuple[QueryTemplate, str]]
-) -> tuple[QueryTemplate, ...]:
+def _unique_names(ns: URIRef, made: list[tuple[QueryTemplate, str]]) -> tuple[QueryTemplate, ...]:
     counts: dict[str, int] = {}
     for tmpl, _source in made:
         counts[tmpl.local_name] = counts.get(tmpl.local_name, 0) + 1
@@ -88,29 +113,40 @@ def _declared_classes(ontology: Graph) -> list[URIRef]:
     return sorted(found, key=str)
 
 
-def _by_name(ns: URIRef, cls: URIRef, local: str) -> QueryTemplate:
-    iri = URIRef(str(ns) + f"{_camel(local)}ByName")
+def _name_properties(ontology: Graph, cls: URIRef) -> list[URIRef]:
+    """``cls``'s own datatype properties whose local name ends in ``name``,
+    in IRI order."""
+    return sorted(
+        (
+            prop
+            for prop, _ in _datatype_properties(ontology, cls)
+            if _NAME.search(_local_name(prop))
+        ),
+        key=str,
+    )
+
+
+_NAME = re.compile(r"name$", re.IGNORECASE)
+
+
+def _by_name(ns: URIRef, cls: URIRef, local: str, prop: URIRef, *, only: bool) -> QueryTemplate:
+    prop_local = _local_name(prop)
+    suffix = "Name" if only else _cap(_camel(prop_local))
+    iri = URIRef(str(ns) + f"{_camel(local)}By{suffix}")
     select = (
         "SELECT ?item WHERE {\n"
-        f"  ?item a {sparql_term(cls)} .\n"
-        "  {\n"
-        "    ?item <http://www.w3.org/2000/01/rdf-schema#label> $name\n"
-        "  } UNION {\n"
-        "    ?item ?nameProp $name .\n"
-        '    FILTER(REGEX(STR(?nameProp), "name$", "i"))\n'
-        "  }\n"
+        f"  ?item a {sparql_term(cls)} ;\n"
+        f"        {sparql_term(prop)} $name .\n"
         "}"
     )
     return QueryTemplate(
         iri=iri,
         local_name=_local_name(iri),
         select=select,
-        description=f"Find a {local} by name or label.",
-        parameters=(
-            Parameter(path=URIRef(str(ns) + "name"), name="name", datatype=XSD.string),
-        ),
+        description=f"Find a {local} whose {prop_local} is the given text.",
+        parameters=(Parameter(path=URIRef(str(ns) + "name"), name="name", datatype=XSD.string),),
         returns=(ReturnColumn(var="item", class_iri=cls),),
-        examples=(f"Find the {local} named …",),
+        examples=(f"Find the {local} whose {prop_local} is …",),
         for_class=cls,
         approved=True,
     )
@@ -135,12 +171,7 @@ def _details(ontology: Graph, ns: URIRef, cls: URIRef, local: str) -> QueryTempl
             f"  OPTIONAL {{ $item {sparql_term(p)} ?{n} }}"
             for (p, _), n in zip(props, names, strict=True)
         )
-        select = (
-            f"SELECT {projections} WHERE {{\n"
-            f"  $item a {sparql_term(cls)} .\n"
-            f"{triples}\n"
-            "}"
-        )
+        select = f"SELECT {projections} WHERE {{\n  $item a {sparql_term(cls)} .\n{triples}\n}}"
         returns = tuple(
             ReturnColumn(var=n, datatype=dt) for (_, dt), n in zip(props, names, strict=True)
         )
@@ -149,9 +180,7 @@ def _details(ontology: Graph, ns: URIRef, cls: URIRef, local: str) -> QueryTempl
         local_name=_local_name(iri),
         select=select,
         description=f"Show details of a {local}.",
-        parameters=(
-            Parameter(path=URIRef(str(ns) + "item"), name="item", class_iri=cls),
-        ),
+        parameters=(Parameter(path=URIRef(str(ns) + "item"), name="item", class_iri=cls),),
         returns=returns,
         examples=(f"Show this {local}",),
         for_class=cls,
@@ -159,9 +188,7 @@ def _details(ontology: Graph, ns: URIRef, cls: URIRef, local: str) -> QueryTempl
     )
 
 
-def _link(
-    ns: URIRef, cls: URIRef, local: str, prop: URIRef, rng: URIRef | None
-) -> QueryTemplate:
+def _link(ns: URIRef, cls: URIRef, local: str, prop: URIRef, rng: URIRef | None) -> QueryTemplate:
     prop_local = _local_name(prop)
     prop_camel = _camel(prop_local)
     link_name = f"{_camel(local)}{prop_camel[:1].upper()}{prop_camel[1:]}"
@@ -172,14 +199,85 @@ def _link(
         local_name=_local_name(iri),
         select=select,
         description=f"List {prop_local} linked from a {local}.",
-        parameters=(
-            Parameter(path=URIRef(str(ns) + "item"), name="item", class_iri=cls),
-        ),
+        parameters=(Parameter(path=URIRef(str(ns) + "item"), name="item", class_iri=cls),),
         returns=(ReturnColumn(var="related", class_iri=rng),),
         examples=(f"What {prop_local} does this {local} have?",),
         for_class=cls,
         approved=True,
     )
+
+
+def _inverse_link(ns: URIRef, cls: URIRef, local: str, prop: URIRef, rng: URIRef) -> QueryTemplate:
+    """Given a ``rng``, list the ``cls`` whose ``prop`` points at it."""
+    prop_local = _local_name(prop)
+    rng_local = _local_name(rng)
+    name = f"{_camel(rng_local)}From{_cap(_camel(local))}Via{_cap(_camel(prop_local))}"
+    iri = URIRef(str(ns) + name)
+    select = f"SELECT ?related WHERE {{\n  ?related {sparql_term(prop)} $item .\n}}"
+    return QueryTemplate(
+        iri=iri,
+        local_name=_local_name(iri),
+        select=select,
+        description=f"List the {local} whose {prop_local} is a given {rng_local}.",
+        parameters=(Parameter(path=URIRef(str(ns) + "item"), name="item", class_iri=rng),),
+        returns=(ReturnColumn(var="related", class_iri=cls),),
+        examples=(f"Which {local} records point at this {rng_local} by {prop_local}?",),
+        for_class=rng,
+        approved=True,
+    )
+
+
+def _key_links(ns: URIRef, link: KeyLink) -> list[tuple[QueryTemplate, str]]:
+    """The two templates a shared-key link gives, one each way."""
+    from_local = _local_name(link.from_class)
+    to_local = _local_name(link.to_class)
+    via = _cap(_camel(_local_name(link.from_property)))
+    keys = f"{_local_name(link.from_property)} = {_local_name(link.to_property)}"
+    source = f"{link.from_class} {link.from_property} {link.to_class} {link.to_property}"
+    forward = (
+        f"{_camel(from_local)}To{_cap(_camel(to_local))}Via{via}",
+        f"  $item {sparql_term(link.from_property)} ?key .\n"
+        f"  ?related a {sparql_term(link.to_class)} ;\n"
+        f"           {sparql_term(link.to_property)} ?key .\n",
+        link.from_class,
+        link.to_class,
+        f"List the {to_local} a given {from_local} refers to ({keys}).",
+        f"Which {to_local} does this {from_local} belong to?",
+    )
+    backward = (
+        f"{_camel(to_local)}From{_cap(_camel(from_local))}Via{via}",
+        f"  $item {sparql_term(link.to_property)} ?key .\n"
+        f"  ?related a {sparql_term(link.from_class)} ;\n"
+        f"           {sparql_term(link.from_property)} ?key .\n",
+        link.to_class,
+        link.from_class,
+        f"List the {from_local} that refer to a given {to_local} ({keys}).",
+        f"Which {from_local} records does this {to_local} have?",
+    )
+    out: list[tuple[QueryTemplate, str]] = []
+    for name, body, given, returned, description, example in (forward, backward):
+        iri = URIRef(str(ns) + name)
+        # The blank's class is written into the query too: $item must be one.
+        select = f"SELECT ?related WHERE {{\n  $item a {sparql_term(given)} .\n{body}}}"
+        out.append(
+            (
+                QueryTemplate(
+                    iri=iri,
+                    local_name=_local_name(iri),
+                    select=select,
+                    description=description,
+                    parameters=(
+                        Parameter(path=URIRef(str(ns) + "item"), name="item", class_iri=given),
+                    ),
+                    returns=(ReturnColumn(var="related", class_iri=returned),),
+                    examples=(example,),
+                    for_class=given,
+                    approved=True,
+                ),
+                f"{source} {name}",
+            )
+        )
+    return out
 
 
 def _object_properties(ontology: Graph, cls: URIRef) -> list[tuple[URIRef, URIRef | None]]:
@@ -200,9 +298,7 @@ def _object_properties(ontology: Graph, cls: URIRef) -> list[tuple[URIRef, URIRe
     return out
 
 
-def _datatype_properties(
-    ontology: Graph, cls: URIRef
-) -> list[tuple[URIRef, URIRef | None]]:
+def _datatype_properties(ontology: Graph, cls: URIRef) -> list[tuple[URIRef, URIRef | None]]:
     out: list[tuple[URIRef, URIRef | None]] = []
     for prop in ontology.subjects(RDFS.domain, cls):
         if not isinstance(prop, URIRef):
@@ -240,6 +336,10 @@ def _var_names(locals_: list[str], *, taken: set[str]) -> list[str]:
         used.add(name)
         out.append(name)
     return out
+
+
+def _cap(name: str) -> str:
+    return name[:1].upper() + name[1:]
 
 
 def _camel(name: str) -> str:

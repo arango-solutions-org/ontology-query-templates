@@ -107,6 +107,21 @@ class TemplateCatalog:
 
 
 @dataclass(frozen=True, slots=True)
+class KeyLink:
+    """A link declared as a shared key, not as an object property: a
+    ``from_class`` whose ``from_property`` holds the value a ``to_class``'s
+    ``to_property`` holds (an ``accountId`` on a usage record and on an
+    account). :func:`~ontology_query_templates.default_templates` makes a
+    template each way from one. The caller declares these; the library reads
+    no database."""
+
+    from_class: URIRef
+    from_property: URIRef
+    to_class: URIRef
+    to_property: URIRef
+
+
+@dataclass(frozen=True, slots=True)
 class PlanNode:
     """One step in a typed plan: use a template, or a literal input value.
 
