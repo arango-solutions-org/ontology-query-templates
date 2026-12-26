@@ -1,5 +1,18 @@
 # Changelog
 
+## Unreleased
+
+Changes to the automatic templates (`default_templates`).
+
+- A property whose range is `rdfs:Literal`, `rdf:langString`, `rdf:HTML`,
+  `rdf:XMLLiteral` or `rdf:PlainLiteral` holds a value even when the ontology
+  does not call it an `owl:DatatypeProperty`. It used to give link templates to
+  a class named `Literal`; it now appears in the class's details, and gives a
+  search by name when its name ends in `name`.
+- The search by name on an `rdf:langString` property compares the text of the
+  name, so it finds `"Ann"@en`. It used to find nothing.
+- A class or a key link passed twice counts once, instead of raising.
+
 ## 0.2.2 — 2026-12-26
 
 - First release on PyPI: `pip install ontology-query-templates`. The library
