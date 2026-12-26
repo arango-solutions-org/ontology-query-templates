@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+- `Plan.from_dict` refuses a key it does not know, such as `input` for
+  `inputs`; it used to ignore it. `inputs` must be an object or null.
+- Three inputs that raised another exception now raise `TemplateError`: a
+  template or a plan nested too deeply to read, and an integer with more digits
+  than Python converts to text.
+
 ## 0.2.3 — 2026-12-26
 
 - `BOUND($name)` works on a filled blank: it is true. A template with

@@ -151,18 +151,39 @@ class Plan:
 
     @classmethod
     def from_dict(cls, data: dict[str, Any]) -> Plan:
-        return cls(root=_node_from_dict(data))
+        """Read a plan from plain data, such as parsed JSON.
+
+        A step is ``{"use": ..., "inputs": {...}, "output": ...}`` and a value
+        is ``{"value": ...}`` or the bare value. Any other key in either is an
+        error, so a misspelled one is reported and not ignored.
+        """
+        try:
+            return cls(root=_node_from_dict(data))
+        except RecursionError as exc:
+            raise TemplateError("plan is nested too deeply") from exc
+
+
+def _refuse_unknown_keys(data: dict[Any, Any], known: set[str]) -> None:
+    unknown = sorted(repr(key) for key in data if key not in known)
+    if unknown:
+        raise TemplateError(
+            f"unknown key in plan node: {', '.join(unknown)}; expected {', '.join(sorted(known))}"
+        )
 
 
 def _node_from_dict(data: Any) -> PlanNode:
     if not isinstance(data, dict):
         return PlanNode(value=data)
     if "use" not in data and "value" in data:
+        _refuse_unknown_keys(data, {"value"})
         return PlanNode(value=data["value"])
     if "use" not in data:
         # bare literal wrapped only if caller passed a non-plan mapping
         raise TemplateError(f"plan node needs 'use' or a literal value: {data!r}")
-    raw_inputs = data.get("inputs") or {}
+    _refuse_unknown_keys(data, {"use", "inputs", "output"})
+    raw_inputs = data.get("inputs")
+    if raw_inputs is None:
+        raw_inputs = {}
     if not isinstance(raw_inputs, dict):
         raise TemplateError("plan 'inputs' must be an object")
     inputs: dict[str, PlanNode | Any] = {}
