@@ -145,8 +145,8 @@ become: a link, a pointer, or a test that they agree.
 
 ### 6. Rules and their tests
 
-There is no PRD here. ADR-0018, cited in the docstrings, lives in a private repository;
-the README is the public statement of the rules. Judge it as a specification:
+There is no PRD here; the README is the public statement of the rules. Judge it as a
+specification:
 
 - **Traceability, both directions.** Every rule the README states is enforced in code and
   has a test that fails when the rule is removed. Every `raise TemplateError` a caller
