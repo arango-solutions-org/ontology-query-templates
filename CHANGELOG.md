@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+- `load_templates` refuses a template with two values where one is meant
+  (`sh:select`, or a blank's or column's `sh:path`, `sh:class`, `sh:datatype`,
+  `sh:optional` or `tq:var`). It used to pick one.
+- `load_templates` refuses a `tq:returns` column whose `sh:class` or
+  `sh:datatype` is not an IRI, as it does for a blank. It used to drop the type.
+
 ## 0.2.2 — 2026-12-26
 
 - First release on PyPI: `pip install ontology-query-templates`. The library
