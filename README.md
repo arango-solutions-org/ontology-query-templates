@@ -33,7 +33,7 @@ Python 3.11 or later.
 pip install "ontology-query-templates @ git+https://github.com/arango-solutions-org/ontology-query-templates.git"
 ```
 
-The package is not on PyPI yet. To pin a version, add its tag after `.git`, such as `@v0.2.0`.
+The package is not on PyPI yet. To pin a version, add its tag after `.git`, such as `@v0.2.1`.
 
 ## Vocabulary (`tq:`)
 
