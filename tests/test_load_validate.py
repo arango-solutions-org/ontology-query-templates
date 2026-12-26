@@ -63,7 +63,7 @@ def test_check_template_rejects_minus_with_blanks() -> None:
 
 
 def test_loaded_templates_are_not_approved() -> None:
-    # ADR-0018 D6: only the automatic templates serve without a person's
+    # Only the automatic templates serve without a person's
     # approval, and the vocabulary has no term that records one yet.
     assert all(not t.approved for t in _catalog().templates)
 

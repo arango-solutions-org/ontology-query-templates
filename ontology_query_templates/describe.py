@@ -1,4 +1,4 @@
-"""Summaries of templates for a model prompt (ADR-0018 D5)."""
+"""Summaries of templates for a model prompt."""
 
 from __future__ import annotations
 

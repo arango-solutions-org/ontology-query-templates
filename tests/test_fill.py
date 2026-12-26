@@ -1,4 +1,4 @@
-"""Values for blanks are checked against the blank's type (ADR-0018 D4; issue #1, item 3)."""
+"""Values for blanks are checked against the blank's type (issue #1, item 3)."""
 
 from __future__ import annotations
 
