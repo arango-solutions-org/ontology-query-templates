@@ -4,15 +4,16 @@ Checked, typed, composable SPARQL query templates kept with an ontology. A
 question is answered from a template (or a typed plan that chains them) before
 a model writes SPARQL from scratch.
 
-This is the engine decided in
-[ADR-0018](https://github.com/arango-solutions-org/contextual-data-fabric/blob/main/docs/architecture/module-05-federated-query-engine/adr/ADR-0018-ontology-query-templates.md)
-of the Contextual Data Fabric. It has no database and makes no model calls —
-only RDF in, SPARQL and descriptions out — so the fabric, AOE and
-arango-sparql-py can share it.
+This is the engine decided in ADR-0018 of the Contextual Data Fabric, a
+private repository; the rules this library enforces are described below. It
+has no database and makes no model calls — only RDF in, SPARQL and
+descriptions out — so the fabric, AOE and arango-sparql-py can share it.
 
 ```bash
-pip install ontology-query-templates
+pip install "ontology-query-templates @ git+https://github.com/arango-solutions-org/ontology-query-templates.git"
 ```
+
+The package is not on PyPI yet. To pin a version, add `@<commit>` after `.git`.
 
 ## Vocabulary (`tq:`)
 
@@ -70,8 +71,8 @@ or parse a template: it puts the `sh:prefixes` declarations in front.
 **`check_template` refuses a template when:**
 
 - `sh:select` does not parse as SPARQL, is an update, or is not a `SELECT`;
-- it uses `MINUS`, `SERVICE` or `VALUES` (in any template, with blanks or
-  without), `BASE`, a `\u` codepoint escape, or an undeclared prefix;
+- it uses `MINUS`, `SERVICE`, `VALUES` or `FROM` (in any template, with
+  blanks or without), `BASE`, a `\u` codepoint escape, or an undeclared prefix;
 - a comment ends at a carriage return with no line feed after it (parsers
   disagree on where such a comment ends);
 - a `sh:prefixes` name is not a SPARQL prefix name, or a blank's `sh:class`
@@ -83,18 +84,23 @@ or parse a template: it puts the `sh:prefixes` declarations in front.
   used inside a sub-query (SHACL 2017 Appendix A asks a sub-query to return
   every blank, which a value written into the query cannot be);
 - a blank declares both `sh:class` and `sh:datatype`, neither, or a name that
-  is not a SPARQL variable name; or a `tq:returns` column is not projected.
+  is not a SPARQL variable name; or a `tq:returns` column is not projected;
+- a blank stands alone as a `GROUP BY` or `ORDER BY` condition, where SPARQL
+  does not take a value (`ORDER BY DESC($v)` and `HAVING(COUNT(?x) > $v)` are
+  fine), or is listed in `tq:returns` (`SELECT *` returns it only until it is
+  filled).
 
 **Values for blanks.** A `sh:class` blank takes an absolute IRI. A
 `sh:datatype` blank takes a literal of exactly that datatype: an rdflib
 `Literal` must carry it; a string is read as that datatype's lexical form and
 must be well formed (a string for an `xsd:string` blank stays a string, even
 one that starts with `http`); a number, boolean or date must fit. For the XSD
-integer types, `decimal`, `double`, `float`, `boolean`, `date`, `dateTime`
-and `time`, a string must match the XSD 1.1 lexical form, and a `double` or
-`float` must be finite. Anything else raises `TemplateError`. Values are written into the query as RDF terms,
-escaped, so a brace, quote, backslash or newline in a value cannot change the
-query.
+numeric, boolean, date, time, duration and binary types, a string must match
+the XSD 1.1 lexical form, and a `double` or `float` must be finite. Anything
+else raises `TemplateError`. The form of a value for any other datatype
+(`xsd:anyURI`, `xsd:language`, a custom one) is not checked. Every value is
+written into the query as an RDF term, escaped, so a brace, quote, backslash
+or newline in a value cannot change the query.
 
 **Approval.** Templates read from RDF load with `approved=False`. ADR-0018 D6
 lets only the automatic templates (`default_templates`) serve without a
@@ -179,6 +185,10 @@ two templates, one each way (`usageToAccountViaAccountId`,
 `accountFromUsageViaAccountId`). The caller declares them; the library reads
 no database.
 
+A class or property whose IRI SPARQL cannot write (one with a space, say) is
+skipped, with its links; the rest of the ontology still gets templates. Each
+skip is logged as a warning and listed in `catalog.skipped`.
+
 ## What this library does not do
 
 - Fill blanks as ArangoDB bind parameters — that is arango-sparql-py.
@@ -186,5 +196,3 @@ no database.
   the fabric (Ontop).
 - Choose a template for an English question or amend FR-19 — the fabric.
 - Author or version templates in a UI — AOE, after the trial.
-
-Tracked as [contextual-data-fabric#558](https://github.com/arango-solutions-org/contextual-data-fabric/issues/558).

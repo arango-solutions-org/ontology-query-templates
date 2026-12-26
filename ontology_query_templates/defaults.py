@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import hashlib
+import logging
 import re
 from collections.abc import Iterable
 from dataclasses import replace
@@ -10,6 +11,7 @@ from dataclasses import replace
 from rdflib import OWL, RDF, RDFS, Graph, URIRef
 from rdflib.namespace import XSD
 
+from ontology_query_templates._sparql_text import is_iri
 from ontology_query_templates.fill import sparql_term
 from ontology_query_templates.model import (
     KeyLink,
@@ -19,6 +21,8 @@ from ontology_query_templates.model import (
     TemplateCatalog,
 )
 from ontology_query_templates.namespace import TQ
+
+logger = logging.getLogger(__name__)
 
 
 def default_templates(
@@ -58,10 +62,13 @@ def default_templates(
     fabric still runs :func:`check_template` and its source checks (D4) on
     each before it serves.
 
-    Class and property IRIs are written into the queries as SPARQL IRIs; one
+    Class and property IRIs are written into the queries as SPARQL IRIs. One
     that cannot be (a space, ``>``, ``{`` and the like, which Turtle's
-    ``\\u`` escapes allow) raises :class:`TemplateError` rather than
-    becoming query text.
+    ``\\u`` escapes allow) never becomes query text: that class or property is
+    skipped, with any link to or from it, and the rest of the ontology still
+    gets its templates. Each skip is logged as a warning and listed in the
+    catalog's ``skipped``. A key link the caller passes with such an IRI that
+    the ontology does not hold raises :class:`TemplateError`.
 
     Two classes (or two properties of one class) with the same local name
     would make the same template name; each of those names gets a short,
@@ -70,21 +77,47 @@ def default_templates(
     ns: URIRef = namespace if namespace is not None else URIRef(str(TQ))
     classes = class_iris or tuple(_declared_classes(ontology))
     made: list[tuple[QueryTemplate, str]] = []
+    unwritable: set[URIRef] = set()
+    skipped: list[str] = []
+
+    def writable(what: str, *iris: URIRef | None) -> bool:
+        bad = [iri for iri in iris if iri is not None and not is_iri(str(iri))]
+        if bad:
+            unwritable.update(bad)
+            shown = ", ".join(repr(str(iri)) for iri in bad)
+            skipped.append(f"{what}: not an absolute IRI SPARQL can write: {shown}")
+        return not bad
+
+    wanted: set[URIRef] = set()
     for cls in classes:
+        if not writable("class", cls):
+            continue
+        wanted.add(cls)
         local = _local_name(cls)
-        names = _name_properties(ontology, cls)
+        data = [
+            (prop, dt)
+            for prop, dt in _datatype_properties(ontology, cls)
+            if writable(f"property of {cls}", prop)
+        ]
+        names = _name_properties(data)
         for prop in names:
             made.append((_by_name(ns, cls, local, prop, only=len(names) == 1), f"{cls} {prop}"))
-        made.append((_details(ontology, ns, cls, local), str(cls)))
+        made.append((_details(ns, cls, local, data), str(cls)))
         for prop, rng in _object_properties(ontology, cls):
+            if not writable(f"link from {cls}", prop, rng):
+                continue
             made.append((_link(ns, cls, local, prop, rng), f"{cls} {prop}"))
             if rng is not None:
                 made.append((_inverse_link(ns, cls, local, prop, rng), f"{rng} {prop} {cls}"))
-    wanted = set(classes)
     for link in key_links:
-        if link.from_class in wanted or link.to_class in wanted:
+        ends = (link.from_class, link.from_property, link.to_class, link.to_property)
+        if unwritable.intersection(ends):
+            writable("key link", *ends)
+        elif link.from_class in wanted or link.to_class in wanted:
             made.extend(_key_links(ns, link))
-    return TemplateCatalog(templates=_unique_names(ns, made))
+    for line in skipped:
+        logger.warning("automatic templates skip a %s", line)
+    return TemplateCatalog(templates=_unique_names(ns, made), skipped=tuple(skipped))
 
 
 def _unique_names(ns: URIRef, made: list[tuple[QueryTemplate, str]]) -> tuple[QueryTemplate, ...]:
@@ -113,17 +146,10 @@ def _declared_classes(ontology: Graph) -> list[URIRef]:
     return sorted(found, key=str)
 
 
-def _name_properties(ontology: Graph, cls: URIRef) -> list[URIRef]:
-    """``cls``'s own datatype properties whose local name ends in ``name``,
-    in IRI order."""
-    return sorted(
-        (
-            prop
-            for prop, _ in _datatype_properties(ontology, cls)
-            if _NAME.search(_local_name(prop))
-        ),
-        key=str,
-    )
+def _name_properties(props: list[tuple[URIRef, URIRef | None]]) -> list[URIRef]:
+    """Those of a class's datatype properties whose local name ends in
+    ``name``, in IRI order."""
+    return sorted((prop for prop, _ in props if _NAME.search(_local_name(prop))), key=str)
 
 
 _NAME = re.compile(r"name$", re.IGNORECASE)
@@ -152,9 +178,10 @@ def _by_name(ns: URIRef, cls: URIRef, local: str, prop: URIRef, *, only: bool) -
     )
 
 
-def _details(ontology: Graph, ns: URIRef, cls: URIRef, local: str) -> QueryTemplate:
+def _details(
+    ns: URIRef, cls: URIRef, local: str, props: list[tuple[URIRef, URIRef | None]]
+) -> QueryTemplate:
     iri = URIRef(str(ns) + f"{_camel(local)}Details")
-    props = list(_datatype_properties(ontology, cls))
     if not props:
         # ?item and $item would be one variable; check_template refuses that.
         select = (

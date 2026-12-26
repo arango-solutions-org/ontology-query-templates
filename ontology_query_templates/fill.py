@@ -42,13 +42,34 @@ _INTEGER_TYPES = frozenset(
 _INTEGER_LEX = r"[+-]?[0-9]+"
 _DECIMAL_LEX = r"[+-]?(?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+)"
 _FLOAT_LEX = rf"{_DECIMAL_LEX}(?:[Ee][+-]?[0-9]+)?|[+-]?INF|NaN"
-_YEAR_MONTH_DAY = r"-?(?:[1-9][0-9]{3,}|0[0-9]{3})-(?:0[1-9]|1[0-2])-(?:0[1-9]|[12][0-9]|3[01])"
+_YEAR = r"-?(?:[1-9][0-9]{3,}|0[0-9]{3})"
+_MONTH = r"(?:0[1-9]|1[0-2])"
+_DAY = r"(?:0[1-9]|[12][0-9]|3[01])"
+_YEAR_MONTH_DAY = f"{_YEAR}-{_MONTH}-{_DAY}"
+_MONTH_DAY = (
+    r"(?:(?:0[13578]|1[02])-(?:0[1-9]|[12][0-9]|3[01])"
+    r"|(?:0[469]|11)-(?:0[1-9]|[12][0-9]|30)"
+    r"|02-(?:0[1-9]|[12][0-9]))"
+)
 _TIME_OF_DAY = r"(?:(?:[01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9](?:\.[0-9]+)?|24:00:00(?:\.0+)?)"
-_TIMEZONE = r"(?:Z|[+-](?:(?:0[0-9]|1[0-3]):[0-5][0-9]|14:00))?"
+_REQUIRED_TIMEZONE = r"(?:Z|[+-](?:(?:0[0-9]|1[0-3]):[0-5][0-9]|14:00))"
+_TIMEZONE = f"{_REQUIRED_TIMEZONE}?"
+# The lookaheads require at least one field after "P", and after "T".
+_DURATION_START = r"-?P(?=[0-9T])"
+_DURATION_YEAR_MONTH = r"(?:[0-9]+Y)?(?:[0-9]+M)?"
+_DURATION_DAY_TIME = (
+    r"(?:[0-9]+D)?(?:T(?=[0-9])(?:[0-9]+H)?(?:[0-9]+M)?(?:[0-9]+(?:\.[0-9]+)?S)?)?"
+)
+_B64 = r"[A-Za-z0-9+/]\s*"
+_BASE64 = (
+    rf"(?:(?:{_B64}){{4}})*"
+    rf"(?:(?:{_B64}){{2}}[AEIMQUYcgkosw048]\s*=|{_B64}[AQgw]\s*=\s*=)?"
+)
 
 #: XSD 1.1 lexical spaces for the datatypes whose values rdflib reads with a
 #: lenient Python parser (``int("1_000")``, ``Decimal("NaN")``, an ISO date
-#: for a dateTime). A string for one of these must match before rdflib reads it.
+#: for a dateTime, ``"***"`` as empty base64) or does not check at all
+#: (``gYear``). A string for one of these must match before rdflib reads it.
 _LEXICAL = {
     **{t: re.compile(_INTEGER_LEX) for t in _INTEGER_TYPES},
     XSD.decimal: re.compile(_DECIMAL_LEX),
@@ -58,6 +79,16 @@ _LEXICAL = {
     XSD.date: re.compile(_YEAR_MONTH_DAY + _TIMEZONE),
     XSD.dateTime: re.compile(f"{_YEAR_MONTH_DAY}T{_TIME_OF_DAY}{_TIMEZONE}"),
     XSD.time: re.compile(_TIME_OF_DAY + _TIMEZONE),
+    XSD.dateTimeStamp: re.compile(f"{_YEAR_MONTH_DAY}T{_TIME_OF_DAY}{_REQUIRED_TIMEZONE}"),
+    XSD.gYear: re.compile(_YEAR + _TIMEZONE),
+    XSD.gYearMonth: re.compile(f"{_YEAR}-{_MONTH}{_TIMEZONE}"),
+    XSD.gMonth: re.compile(f"--{_MONTH}{_TIMEZONE}"),
+    XSD.gMonthDay: re.compile(f"--{_MONTH_DAY}{_TIMEZONE}"),
+    XSD.gDay: re.compile(f"---{_DAY}{_TIMEZONE}"),
+    XSD.duration: re.compile(_DURATION_START + _DURATION_YEAR_MONTH + _DURATION_DAY_TIME),
+    XSD.yearMonthDuration: re.compile(_DURATION_START + _DURATION_YEAR_MONTH),
+    XSD.dayTimeDuration: re.compile(_DURATION_START + _DURATION_DAY_TIME),
+    XSD.base64Binary: re.compile(_BASE64),
 }
 
 _ESCAPES = {
@@ -187,7 +218,9 @@ def _lexical_ok(lexical: str, datatype: URIRef) -> bool:
     """False if *lexical* is outside the XSD lexical space of *datatype*.
 
     Datatypes without an entry in ``_LEXICAL`` are left to rdflib's own
-    check. Leading and trailing whitespace is allowed (XSD ``collapse``).
+    check, and one rdflib does not know (a custom datatype) is accepted as it
+    is: it is still written as an escaped literal. Leading and trailing
+    whitespace is allowed (XSD ``collapse``).
     """
     pattern = _LEXICAL.get(datatype)
     return pattern is None or pattern.fullmatch(lexical.strip(" \t\n\r")) is not None

@@ -4,15 +4,15 @@ import re
 from pathlib import Path
 
 import pytest
-from rdflib import Graph, URIRef
+from rdflib import RDF, RDFS, Graph, URIRef
 from rdflib.plugins.sparql import prepareQuery
 
 from ontology_query_templates import (
+    KeyLink,
     check_template,
     default_templates,
     describe_templates,
 )
-from ontology_query_templates.model import TemplateError
 
 FIXTURE = Path(__file__).parent / "fixtures" / "account_contracts.ttl"
 ACCOUNT = URIRef("https://example.org/onto#Account")
@@ -118,10 +118,45 @@ def test_default_templates_are_approved_per_d6() -> None:
         r"<http://e/d\u003E ?x \u007D> a owl:DatatypeProperty ; rdfs:domain <http://e/A> .",
     ],
 )
-def test_an_ontology_iri_that_is_not_writable_is_refused_not_pasted(triples: str) -> None:
+def test_an_ontology_iri_that_is_not_writable_is_skipped_not_pasted(
+    triples: str, caplog: pytest.LogCaptureFixture
+) -> None:
     ttl = (
         "@prefix owl: <http://www.w3.org/2002/07/owl#> .\n"
         "@prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .\n" + triples
+        + "\n<http://e/Good> a owl:Class .\n<http://e/goodName> a owl:DatatypeProperty ;"
+        " rdfs:domain <http://e/Good> ."
     )
-    with pytest.raises(TemplateError, match="not an absolute IRI"):
-        default_templates(Graph().parse(data=ttl, format="turtle"))
+    catalog = default_templates(Graph().parse(data=ttl, format="turtle"))
+    assert len(catalog.skipped) == 1
+    assert "not an absolute IRI" in catalog.skipped[0]
+    assert catalog.skipped[0] in caplog.text
+    # The rest of the ontology still gets its templates, and none holds the IRI.
+    assert {"goodByName", "goodDetails"} <= {t.local_name for t in catalog.templates}
+    for tmpl in catalog.templates:
+        check_template(tmpl)
+        assert "?anyP" not in tmpl.select and "UNION" not in tmpl.select
+        assert "?x" not in tmpl.select
+
+
+def test_a_link_to_a_class_that_is_not_writable_is_skipped_with_it() -> None:
+    owl = "http://www.w3.org/2002/07/owl#"
+    good, bad, prop = URIRef("http://e/Good"), URIRef("http://e/B d"), URIRef("http://e/to")
+    ontology = Graph()
+    for cls in (good, bad):
+        ontology.add((cls, RDF.type, URIRef(owl + "Class")))
+    ontology.add((prop, RDF.type, URIRef(owl + "ObjectProperty")))
+    ontology.add((prop, RDFS.domain, good))
+    ontology.add((prop, RDFS.range, bad))
+    link = KeyLink(good, URIRef("http://e/key"), bad, URIRef("http://e/key"))
+    catalog = default_templates(ontology, key_links=(link,))
+    assert [t.local_name for t in catalog.templates] == ["goodDetails"]
+    assert [line.split(":")[0].split(" from")[0] for line in catalog.skipped] == [
+        "class",
+        "link",
+        "key link",
+    ]
+
+
+def test_nothing_is_skipped_for_a_well_formed_ontology() -> None:
+    assert default_templates(Graph().parse(FIXTURE, format="turtle")).skipped == ()
