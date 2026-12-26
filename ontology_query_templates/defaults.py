@@ -42,7 +42,8 @@ def default_templates(
       when ``C`` has one such property and ``cBy<Property>`` for each when it
       has several; a class with none gets no search by name. The query names
       the property: there is no variable predicate and no ``rdfs:label``,
-      which a source that maps neither cannot answer;
+      which a source that maps neither cannot answer. A property whose range
+      is ``rdf:langString`` is compared by its text, in any language;
     * **one per object property, each way** — given a ``C``, list what it
       links to (``cProp``); and, for an object property whose range is a
       class ``D``, given a ``D``, list the ``C`` that link to it
@@ -74,7 +75,7 @@ def default_templates(
     stable suffix taken from the IRIs it was made from.
     """
     ns: URIRef = namespace if namespace is not None else URIRef(str(TQ))
-    classes = class_iris or tuple(_declared_classes(ontology))
+    classes = tuple(dict.fromkeys(class_iris or _declared_classes(ontology)))
     made: list[tuple[QueryTemplate, str]] = []
     unwritable: set[URIRef] = set()
     skipped: list[str] = []
@@ -99,8 +100,10 @@ def default_templates(
             if writable(f"property of {cls}", prop)
         ]
         names = _name_properties(data)
+        ranges = dict(data)
         for prop in names:
-            made.append((_by_name(ns, cls, local, prop, only=len(names) == 1), f"{cls} {prop}"))
+            tmpl = _by_name(ns, cls, local, prop, ranges[prop], only=len(names) == 1)
+            made.append((tmpl, f"{cls} {prop}"))
         made.append((_details(ns, cls, local, data), str(cls)))
         for prop, rng in _object_properties(ontology, cls):
             if not writable(f"link from {cls}", prop, rng):
@@ -108,7 +111,7 @@ def default_templates(
             made.append((_link(ns, cls, local, prop, rng), f"{cls} {prop}"))
             if rng is not None:
                 made.append((_inverse_link(ns, cls, local, prop, rng), f"{rng} {prop} {cls}"))
-    for link in key_links:
+    for link in dict.fromkeys(key_links):
         ends = (link.from_class, link.from_property, link.to_class, link.to_property)
         if unwritable.intersection(ends):
             writable("key link", *ends)
@@ -154,14 +157,19 @@ def _name_properties(props: list[tuple[URIRef, URIRef | None]]) -> list[URIRef]:
 _NAME = re.compile(r"name$", re.IGNORECASE)
 
 
-def _by_name(ns: URIRef, cls: URIRef, local: str, prop: URIRef, *, only: bool) -> QueryTemplate:
+def _by_name(
+    ns: URIRef, cls: URIRef, local: str, prop: URIRef, rng: URIRef | None, *, only: bool
+) -> QueryTemplate:
     prop_local = _local_name(prop)
     suffix = "Name" if only else _cap(_camel(prop_local))
     iri = URIRef(str(ns) + f"{_camel(local)}By{suffix}")
+    # "Ann" and "Ann"@en are different terms: compare the text of a tagged name.
+    tagged = rng == RDF.langString
+    value = "?value .\n  FILTER(STR(?value) = $name)" if tagged else "$name ."
     select = (
         "SELECT ?item WHERE {\n"
         f"  ?item a {sparql_term(cls)} ;\n"
-        f"        {sparql_term(prop)} $name .\n"
+        f"        {sparql_term(prop)} {value}\n"
         "}"
     )
     return QueryTemplate(
@@ -306,13 +314,23 @@ def _key_links(ns: URIRef, link: KeyLink) -> list[tuple[QueryTemplate, str]]:
     return out
 
 
+#: Ranges outside the XSD namespace whose values are still literals.
+_LITERAL_RANGES = frozenset(
+    {RDFS.Literal, RDF.langString, RDF.HTML, RDF.XMLLiteral, RDF.PlainLiteral}
+)
+
+
+def _is_literal_range(rng: object) -> bool:
+    return isinstance(rng, URIRef) and (rng in _LITERAL_RANGES or str(rng).startswith(str(XSD)))
+
+
 def _object_properties(ontology: Graph, cls: URIRef) -> list[tuple[URIRef, URIRef | None]]:
     out: list[tuple[URIRef, URIRef | None]] = []
     for prop in ontology.subjects(RDFS.domain, cls):
         if not isinstance(prop, URIRef):
             continue
         rng_term = ontology.value(prop, RDFS.range)
-        if isinstance(rng_term, URIRef) and str(rng_term).startswith(str(XSD)):
+        if _is_literal_range(rng_term):
             continue
         is_object = (prop, RDF.type, OWL.ObjectProperty) in ontology
         is_data = (prop, RDF.type, OWL.DatatypeProperty) in ontology
@@ -330,8 +348,8 @@ def _datatype_properties(ontology: Graph, cls: URIRef) -> list[tuple[URIRef, URI
         if not isinstance(prop, URIRef):
             continue
         rng_term = ontology.value(prop, RDFS.range)
-        if isinstance(rng_term, URIRef) and str(rng_term).startswith(str(XSD)):
-            out.append((prop, rng_term))
+        if _is_literal_range(rng_term):
+            out.append((prop, URIRef(str(rng_term))))
         elif (prop, RDF.type, OWL.DatatypeProperty) in ontology:
             out.append((prop, rng_term if isinstance(rng_term, URIRef) else None))
     return out

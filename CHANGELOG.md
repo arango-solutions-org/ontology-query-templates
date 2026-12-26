@@ -1,12 +1,33 @@
 # Changelog
 
-## Unreleased
+## 0.2.3 — 2026-12-26
 
+- `BOUND($name)` works on a filled blank: it is true. A template with
+  `FILTER(!BOUND($name) || ?x = $name)`, the usual way to use an optional
+  blank, passed `check_template` but did not compile once the blank was given
+  a value. When an inner template filled the blank and its column was empty,
+  the filter let every row through; it now lets none through.
+- `Plan.from_dict` refuses a key it does not know, such as `input` for
+  `inputs`; it used to ignore it. `inputs` must be an object or null.
+- Three inputs that raised another exception now raise `TemplateError`: a
+  template or a plan nested too deeply to read, and an integer with more digits
+  than Python converts to text.
 - `load_templates` refuses a template with two values where one is meant
   (`sh:select`, or a blank's or column's `sh:path`, `sh:class`, `sh:datatype`,
   `sh:optional` or `tq:var`). It used to pick one.
 - `load_templates` refuses a `tq:returns` column whose `sh:class` or
   `sh:datatype` is not an IRI, as it does for a blank. It used to drop the type.
+
+Changes to the automatic templates (`default_templates`).
+
+- A property whose range is `rdfs:Literal`, `rdf:langString`, `rdf:HTML`,
+  `rdf:XMLLiteral` or `rdf:PlainLiteral` holds a value even when the ontology
+  does not call it an `owl:DatatypeProperty`. It used to give link templates to
+  a class named `Literal`; it now appears in the class's details, and gives a
+  search by name when its name ends in `name`.
+- The search by name on an `rdf:langString` property compares the text of the
+  name, so it finds `"Ann"@en`. It used to find nothing.
+- A class or a key link passed twice counts once, instead of raising.
 
 ## 0.2.2 — 2026-12-26
 

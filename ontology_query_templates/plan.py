@@ -78,6 +78,8 @@ def compile_plan(
     (:func:`ontology_query_templates.fill.sparql_term`), so values are never
     pasted in as raw text (D4). An optional blank left unfilled becomes an
     ordinary variable; any other ``$name`` left in the query is an error.
+    ``BOUND($name)`` is true when the blank is filled, by a value or by an
+    inner template, so a template can test whether an optional blank was given.
 
     *prefixes* adds declarations to those the templates make in their query
     and with ``sh:prefixes``; one prefix bound to two namespaces is an error.
@@ -282,8 +284,9 @@ def _compile_node(
         if param.optional and param.name not in replacements:
             replacements[param.name] = f"?{param.name}"
 
+    unfilled = {p.name for p in tmpl.parameters if p.name not in node.inputs}
     filled: list[Token] = []
-    for tok in body:
+    for tok in _bound_is_true(body, dollar - unfilled):
         if tok.is_blank:
             if tok.var_name not in replacements:
                 raise TemplateError(f"{tmpl.local_name}: blank {tok.text} is not filled")
@@ -293,6 +296,37 @@ def _compile_node(
     if inner_blocks:
         filled = _join_first(filled, "\n".join(inner_blocks))
     return render(filled).strip(), max_depth
+
+
+def _bound_is_true(tokens: list[Token], filled: set[str]) -> list[Token]:
+    """*tokens* with ``BOUND($v)`` written as ``(true)`` for each *filled* blank.
+
+    ``BOUND`` takes a variable, so it cannot hold the value of a filled blank.
+    A blank an inner template fills becomes a variable, but it counts as bound
+    all the same: were ``BOUND`` false where that variable has no value,
+    ``FILTER(!BOUND($v) || ?x = $v)`` would let every row through. The
+    parentheses are needed: ``FILTER BOUND($v)`` parses, ``FILTER true`` does not.
+    """
+    out: list[Token] = []
+    i = 0
+    while i < len(tokens):
+        if tokens[i].is_keyword("BOUND"):
+            open_at = significant(tokens, i + 1)
+            var_at = significant(tokens, open_at + 1)
+            close_at = significant(tokens, var_at + 1)
+            if (
+                close_at < len(tokens)
+                and tokens[open_at].kind == "lparen"
+                and tokens[var_at].is_blank
+                and tokens[var_at].var_name in filled
+                and tokens[close_at].kind == "rparen"
+            ):
+                out.append(Token("other", "(true)"))
+                i = close_at + 1
+                continue
+        out.append(tokens[i])
+        i += 1
+    return out
 
 
 #: Words that follow a flat query's WHERE group or start a form inlining could

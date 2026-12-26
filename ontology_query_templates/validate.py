@@ -94,7 +94,10 @@ def check_template(template: QueryTemplate) -> None:
     if has_base:
         raise TemplateError(f"{name}: BASE is not allowed; write absolute IRIs")
     _check_prefix_agreement(template, declared)
-    parsed = _parse(template, declared)
+    try:
+        parsed = _parse(template, declared)
+    except RecursionError as exc:
+        raise TemplateError(f"{name}: sh:select is nested too deeply to parse") from exc
     _check_blanks(template, tokens, parsed)
 
     ret_names = [r.var for r in template.returns]

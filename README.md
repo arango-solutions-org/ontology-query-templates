@@ -140,6 +140,11 @@ else raises `TemplateError`. The form of a value for any other datatype
 written into the query as an RDF term, escaped, so a brace, quote, backslash
 or newline in a value cannot change the query.
 
+**Optional blanks.** A blank with `sh:optional true` may be left out of a
+plan; it is then an ordinary, unbound variable. `BOUND($name)` is true when
+the blank is filled, so `FILTER(!BOUND($status) || ?s = $status)` filters by
+status only when one is given.
+
 **Approval.** `QueryTemplate.approved` records whether a template may be used
 without a person reviewing it first. Automatic templates (`default_templates`)
 have `approved=True`. Templates read from RDF load with `approved=False`,
@@ -218,7 +223,9 @@ For each class the automatic templates are:
   name ends in `name` (`accountByName` for `c:accountName`; `contactByFullName`
   and `contactByNickname` when a class has two). The query names the
   property, so a source that maps no `rdfs:label` and takes no variable
-  predicate can still answer it. A class with no such property gets none;
+  predicate can still answer it. A property whose range is `rdf:langString`
+  is matched on its text, whatever the language tag. A class with no such
+  property gets none;
 - **its details**: its datatype properties, for a given instance;
 - **each object property, both ways**: what a given instance links to, and,
   when the property's range is a class, which instances link to a given one
