@@ -1,4 +1,4 @@
-"""Static safety checks a template must pass before it serves (ADR-0018 D4)."""
+"""Static safety checks a template must pass before it serves."""
 
 from __future__ import annotations
 
@@ -62,7 +62,7 @@ class _Parsed:
 
 
 def check_template(template: QueryTemplate) -> None:
-    """Raise :class:`TemplateError` if *template* breaks a D4 static rule.
+    """Raise :class:`TemplateError` if *template* breaks a static rule.
 
     The query (``template.sparql``) must parse as one SPARQL ``SELECT``; an
     update, or text that does not parse, is refused. ``MINUS``, ``SERVICE``,
@@ -77,8 +77,8 @@ def check_template(template: QueryTemplate) -> None:
     ``ORDER BY`` condition, where SPARQL takes a variable but not a value.
     Every ``tq:returns`` column is projected, and none is a blank.
 
-    Source translation and sample runs are owned by arango-sparql-py / the
-    fabric; this library checks what it can see in the SPARQL and the blanks.
+    This checks only what the SPARQL and the blanks show. Whether a data source
+    can answer the query is for the caller to check.
     """
     name = template.local_name
     _check_parameters(template)

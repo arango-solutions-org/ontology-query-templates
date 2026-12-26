@@ -5,12 +5,12 @@ Entry points:
 * :func:`load_templates` reads ``tq:QueryTemplate`` nodes from an RDF graph.
 * :func:`check_template` applies the SHACL 2017 pre-binding and read-only rules.
 * :func:`typecheck_plan` / :func:`compile_plan` check and compile a typed plan
-  that chains templates (ADR-0018 D3).
-* :func:`default_templates` builds the automatic per-class templates (D6).
-* :func:`describe_templates` summarises templates for a model prompt (D5).
+  that chains templates.
+* :func:`default_templates` builds the automatic per-class templates.
+* :func:`describe_templates` summarises templates for a model prompt.
 
-The vocabulary lives under :data:`TQ` (prefix ``tq``). The fabric, AOE and
-arango-sparql-py call this library; it never talks to a database or a model.
+The vocabulary lives under :data:`TQ` (prefix ``tq``). The library never
+talks to a database or a model.
 """
 
 from __future__ import annotations

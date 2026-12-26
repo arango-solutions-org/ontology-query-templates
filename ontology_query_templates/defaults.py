@@ -1,4 +1,4 @@
-"""Automatic per-class templates (ADR-0018 D6)."""
+"""Automatic per-class templates."""
 
 from __future__ import annotations
 
@@ -57,10 +57,9 @@ def default_templates(
     list the ``from_class`` that refer to it (``toFromFromVia<FromProperty>``).
     The library reads no database: the caller passes the links it declares.
 
-    Each is marked ``approved=True``: ADR-0018 D6 lets the automatic templates
-    serve without a person's approval. Approval is not the safety check: the
-    fabric still runs :func:`check_template` and its source checks (D4) on
-    each before it serves.
+    Each is marked ``approved=True``: an automatic template needs no person's
+    approval. Approval is not the safety check: run :func:`check_template` on
+    each, and any checks your data source needs, before serving it.
 
     Class and property IRIs are written into the queries as SPARQL IRIs. One
     that cannot be (a space, ``>``, ``{`` and the like, which Turtle's

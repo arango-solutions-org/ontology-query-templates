@@ -1,5 +1,5 @@
 """Automatic templates a federation can plan: search by a named property, links
-both ways, and links declared as a shared key (contextual-data-fabric#558)."""
+both ways, and links declared as a shared key."""
 
 from __future__ import annotations
 

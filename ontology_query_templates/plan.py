@@ -1,4 +1,4 @@
-"""Type-check and compile typed plans that chain templates (ADR-0018 D3)."""
+"""Type-check and compile typed plans that chain templates."""
 
 from __future__ import annotations
 
