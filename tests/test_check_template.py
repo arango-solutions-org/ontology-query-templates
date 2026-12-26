@@ -6,7 +6,13 @@ import pytest
 from rdflib import URIRef
 from rdflib.namespace import XSD
 
-from ontology_query_templates import QueryTemplate, check_template
+from ontology_query_templates import (
+    Plan,
+    QueryTemplate,
+    TemplateCatalog,
+    check_template,
+    compile_plan,
+)
 from ontology_query_templates.model import Parameter, ReturnColumn, TemplateError
 
 TQ = "https://arango.ai/ns/ontology-query-templates#"
@@ -101,6 +107,8 @@ def test_update_words_in_names_and_literals_are_not_updates(select: str) -> None
         ("SELECT ?x WHERE { SERVICE <http://e/sparql> { ?x ?p ?o } }", "SERVICE"),
         ("SELECT ?x WHERE { VALUES ?x { <http://e/a> } ?x ?p ?o }", "VALUES"),
         ("SELECT ?x WHERE { ?x ?p ?o } VALUES ?x { <http://e/a> }", "VALUES"),
+        ("SELECT ?x FROM <http://e/g> WHERE { ?x ?p ?o }", "FROM"),
+        ("SELECT ?x FROM NAMED <http://e/g> WHERE { GRAPH ?g { ?x ?p ?o } }", "FROM"),
     ],
 )
 def test_forbidden_forms_are_refused_without_blanks(select: str, form: str) -> None:
@@ -222,6 +230,39 @@ def test_renaming_a_blank_with_as_is_refused() -> None:
         )
 
 
+@pytest.mark.parametrize(
+    ("modifier", "clause"),
+    [
+        ("GROUP BY $acct", "GROUP BY"),
+        ("GROUP BY ?x $acct", "GROUP BY"),
+        ("ORDER BY $acct", "ORDER BY"),
+        ("order by DESC(?x) $acct LIMIT 5", "ORDER BY"),
+        ("GROUP BY ?x HAVING(COUNT(?o) > 1) ORDER BY $acct", "ORDER BY"),
+    ],
+)
+def test_a_blank_that_is_a_group_or_order_condition_is_refused(modifier: str, clause: str) -> None:
+    with pytest.raises(TemplateError, match=rf"\$acct stands alone in {clause}"):
+        check_template(
+            _tmpl(f"SELECT ?x WHERE {{ ?x <http://e/p> $acct, ?o }} {modifier}", _blank("acct"))
+        )
+
+
+@pytest.mark.parametrize(
+    "modifier",
+    [
+        "ORDER BY DESC($acct)",
+        "ORDER BY DESC(?o = $acct) ?x",
+        "GROUP BY ?x (?o = $acct)",
+        "GROUP BY ?x HAVING(COUNT(?o) > 1 && SAMPLE(?o) != $acct) ORDER BY ?x",
+    ],
+)
+def test_a_blank_inside_a_modifier_expression_passes_and_compiles(modifier: str) -> None:
+    tmpl = _tmpl(f"SELECT ?x WHERE {{ ?x <http://e/p> $acct, ?o }} {modifier}", _blank("acct"))
+    check_template(tmpl)
+    plan = Plan.from_dict({"use": "t", "inputs": {"acct": "http://e/a1"}})
+    assert "<http://e/a1>" in compile_plan(plan, TemplateCatalog((tmpl,))).sparql
+
+
 def test_reserved_and_invalid_blank_names_are_refused() -> None:
     with pytest.raises(TemplateError, match="reserved"):
         check_template(_tmpl("SELECT ?x WHERE { ?x <http://e/p> $this }", _blank("this")))
@@ -262,6 +303,13 @@ def test_a_return_column_must_be_projected() -> None:
             _tmpl("SELECT ?x WHERE { ?x ?p ?o }", returns=(ReturnColumn(var="missing"),))
         )
     check_template(_tmpl("SELECT * WHERE { ?x ?p ?o }", returns=(ReturnColumn(var="x"),)))
+
+
+def test_a_return_column_that_is_a_blank_is_refused_under_select_star() -> None:
+    select = "SELECT * WHERE { ?x <http://e/p> $acct }"
+    with pytest.raises(TemplateError, match=r"\?acct is the blank \$acct"):
+        check_template(_tmpl(select, _blank("acct"), returns=(ReturnColumn(var="acct"),)))
+    check_template(_tmpl(select, _blank("acct"), returns=(ReturnColumn(var="x"),)))
 
 
 @pytest.mark.parametrize(

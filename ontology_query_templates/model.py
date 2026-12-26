@@ -70,11 +70,16 @@ class QueryTemplate:
 
 @dataclass(slots=True)
 class TemplateCatalog:
-    """Templates indexed for lookup by IRI and by local name."""
+    """Templates indexed for lookup by IRI and by local name.
+
+    ``skipped`` says, one line each, what :func:`default_templates` left out
+    because its IRI cannot be written in SPARQL.
+    """
 
     templates: tuple[QueryTemplate, ...] = ()
     _by_iri: dict[URIRef, QueryTemplate] = field(default_factory=dict, repr=False)
     _by_name: dict[str, QueryTemplate] = field(default_factory=dict, repr=False)
+    skipped: tuple[str, ...] = ()
 
     def __post_init__(self) -> None:
         by_iri: dict[URIRef, QueryTemplate] = {}

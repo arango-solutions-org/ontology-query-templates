@@ -18,6 +18,7 @@ from ontology_query_templates._sparql_text import (
     Token,
     is_iri,
     is_prefix_name,
+    matching_brace,
     prologue,
     select_index,
     significant,
@@ -48,6 +49,7 @@ _FORBIDDEN_FORMS = {
     "ServiceGraphPattern": "SERVICE",
     "InlineData": "VALUES",
     "ValuesClause": "VALUES",
+    "DatasetClause": "FROM",
 }
 
 
@@ -63,15 +65,17 @@ def check_template(template: QueryTemplate) -> None:
     """Raise :class:`TemplateError` if *template* breaks a D4 static rule.
 
     The query (``template.sparql``) must parse as one SPARQL ``SELECT``; an
-    update, or text that does not parse, is refused. ``MINUS``, ``SERVICE``
-    and ``VALUES`` are refused in every template. Every prefix used must be
-    declared, in the query or by ``sh:prefixes``.
+    update, or text that does not parse, is refused. ``MINUS``, ``SERVICE``,
+    ``VALUES`` and ``FROM`` / ``FROM NAMED`` are refused in every template.
+    Every prefix used must be declared, in the query or by ``sh:prefixes``.
 
     Blanks are written ``$name`` and matched as whole variable names: every
     declared blank appears, every ``$name`` is a declared blank, and no blank
     is also written ``?name``, projected, renamed with ``AS`` or used inside a
     sub-query (SHACL 2017 Appendix A; a value written into the query cannot be
-    returned by a sub-query). Every ``tq:returns`` column is projected.
+    returned by a sub-query). No blank stands alone as a ``GROUP BY`` or
+    ``ORDER BY`` condition, where SPARQL takes a variable but not a value.
+    Every ``tq:returns`` column is projected, and none is a blank.
 
     Source translation and sample runs are owned by arango-sparql-py / the
     fabric; this library checks what it can see in the SPARQL and the blanks.
@@ -96,7 +100,14 @@ def check_template(template: QueryTemplate) -> None:
     ret_names = [r.var for r in template.returns]
     if len(ret_names) != len(set(ret_names)):
         raise TemplateError(f"{name}: duplicate return vars")
+    blanks = {p.name for p in template.parameters}
     for var in ret_names:
+        if var in blanks:
+            # SELECT * projects a blank only until a value replaces it.
+            raise TemplateError(
+                f"{name}: return column ?{var} is the blank ${var}; "
+                "a filled blank is no longer a column"
+            )
         if var not in parsed.projected:
             raise TemplateError(f"{name}: return column ?{var} is not projected by sh:select")
 
@@ -204,7 +215,7 @@ def _parse(template: QueryTemplate, declared: dict[str, str]) -> _Parsed:
 
 
 def refuse_forbidden_forms(name: str, tree: Any) -> None:
-    """Raise :class:`TemplateError` if parse tree *tree* holds MINUS, SERVICE or VALUES.
+    """Raise :class:`TemplateError` if parse tree *tree* holds MINUS, SERVICE, VALUES or FROM.
 
     :func:`check_template` applies this to each template; ``compile_plan``
     applies it again to the query it builds, so a form that reached the
@@ -265,6 +276,7 @@ def _check_blanks(template: QueryTemplate, tokens: list[Token], parsed: _Parsed)
     for tok in tokens[select_at:open_at]:
         if tok.is_blank:
             raise TemplateError(f"{name}: blank {tok.text} is projected; blanks cannot be")
+    _check_modifiers(name, tokens[matching_brace(tokens, open_at) + 1 :])
     for start, end in sub_select_spans(tokens, select_at):
         for tok in tokens[start:end]:
             if tok.is_blank:
@@ -284,6 +296,33 @@ def _check_blanks(template: QueryTemplate, tokens: list[Token], parsed: _Parsed)
                     f"{name}: assigning to blank {tokens[after].text} with AS "
                     "is not allowed (SHACL 2017)"
                 )
+
+
+def _check_modifiers(name: str, tokens: list[Token]) -> None:
+    """Refuse a blank that is itself a ``GROUP BY`` or ``ORDER BY`` condition.
+
+    *tokens* follow the WHERE group. SPARQL takes a bare variable there but not
+    a bare value, so the filled query would not parse. Inside parentheses
+    (``ORDER BY DESC($v)``, ``HAVING(COUNT(?x) > $v)``) a value is fine.
+    """
+    clause: str | None = None
+    paren = 0
+    for tok in tokens:
+        if tok.kind == "lparen":
+            paren += 1
+        elif tok.kind == "rparen":
+            paren -= 1
+        elif paren == 0 and tok.kind == "word":
+            word = tok.text.upper()
+            if word in {"GROUP", "ORDER"}:
+                clause = word
+            elif word in {"HAVING", "LIMIT", "OFFSET"}:
+                clause = None
+        elif paren == 0 and clause is not None and tok.is_blank:
+            raise TemplateError(
+                f"{name}: blank {tok.text} stands alone in {clause} BY; "
+                "SPARQL does not take a value there"
+            )
 
 
 def _previous_significant(tokens: list[Token], i: int) -> int | None:

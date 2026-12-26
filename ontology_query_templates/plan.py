@@ -93,7 +93,7 @@ def compile_plan(
     consumer that cannot run a sub-query across its sources can still run
     the plan. An inner template that is not flat stays a sub-query.
     The compiled query is parsed, and checked again for ``MINUS``,
-    ``SERVICE`` and ``VALUES``, before it is returned.
+    ``SERVICE``, ``VALUES`` and ``FROM``, before it is returned.
     """
     typecheck_plan(plan, catalog, ontology=ontology)
     ctx = _CompileContext()

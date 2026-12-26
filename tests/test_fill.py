@@ -247,3 +247,35 @@ def test_strings_inside_the_xsd_lexical_space_are_accepted(
     assert term.datatype == datatype
     assert str(term) == lexical
     assert _round_trip(term) == term
+
+
+@pytest.mark.parametrize(
+    ("datatype", "good", "bad"),
+    [
+        (XSD.gYear, ("2024", "12024", "2024Z"), ("not-a-year", "24", "02024", "2024-05")),
+        (XSD.gYearMonth, ("2024-05", "2024-05+05:00"), ("2024-13", "2024")),
+        (XSD.gMonth, ("--05", "--12Z"), ("05", "--13")),
+        (XSD.gMonthDay, ("--02-29", "--12-31"), ("--02-30", "--04-31", "02-01")),
+        (XSD.gDay, ("---31",), ("---32", "31")),
+        (XSD.dateTimeStamp, ("2024-01-01T00:00:00Z",), ("2024-01-01T00:00:00", "junk")),
+        (XSD.duration, ("P1Y2M3DT4H5M6.7S", "-P1D", "PT0S"), ("P", "P1DT", "PT5", "1D", "P1S")),
+        (XSD.yearMonthDuration, ("P1Y2M", "-P3M"), ("P1D", "PT1H", "P")),
+        (XSD.dayTimeDuration, ("P1DT12H", "PT5M"), ("P1Y", "P1M", "PT")),
+        # rdflib reads "***" as empty base64, so the value would change.
+        (XSD.base64Binary, ("YWJj", "YWI=", "YQ==", "YW Jj", ""), ("***", "YWJ", "YQ=")),
+        (XSD.hexBinary, ("0aff",), ("0af", "zz")),
+    ],
+)
+def test_the_other_xsd_types_are_held_to_their_lexical_forms(
+    datatype: URIRef, good: tuple[str, ...], bad: tuple[str, ...]
+) -> None:
+    for value in good:
+        assert blank_term("t", _dt(datatype), value).datatype == datatype  # type: ignore[union-attr]
+    for value in bad:
+        with pytest.raises(TemplateError, match="not a valid"):
+            blank_term("t", _dt(datatype), value)
+
+
+def test_a_custom_datatype_is_accepted_unchecked_and_still_escaped() -> None:
+    term = blank_term("t", _dt(URIRef("http://e/dt")), 'a" } #')
+    assert sparql_term(term) == '"a\\" } #"^^<http://e/dt>'

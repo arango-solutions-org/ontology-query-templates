@@ -1,6 +1,27 @@
 # Changelog
 
-## Unreleased
+## 0.2.0 — 2026-12-26
+
+Checks that let a template through and then failed, or lost a column, later
+(#1). Some templates that passed `check_template` before are now refused.
+
+- `check_template` refuses a blank that is itself a `GROUP BY` or `ORDER BY`
+  condition; the filled query did not parse.
+- `check_template` refuses a `tq:returns` column that is a blank. Under
+  `SELECT *` it passed, and the column was gone once the blank was filled.
+- `check_template` refuses `FROM` and `FROM NAMED`.
+- A string for an XSD `gYear`, `gYearMonth`, `gMonth`, `gMonthDay`, `gDay`,
+  `dateTimeStamp`, `duration`, `yearMonthDuration`, `dayTimeDuration` or
+  `base64Binary` blank must match the XSD lexical form. The README says which
+  datatypes stay unchecked.
+- `default_templates` skips a class or property whose IRI SPARQL cannot write,
+  with its links, instead of raising for the whole ontology. Each skip is
+  logged as a warning and listed in the new `TemplateCatalog.skipped`. A key
+  link passed with such an IRI that the ontology does not hold still raises.
+- The README installs from git, since the package is not on PyPI, and no
+  longer links to a private repository.
+
+Nested plans without a sub-query.
 
 - `compile_plan(..., inline_flat=True)` joins a flat inner template into the
   outer query's group instead of as a sub-query, with its variables renamed
@@ -60,8 +81,8 @@ before are now refused; see the README for the full list of checks.
   the compiled query for `MINUS`, `SERVICE` and `VALUES`.
 - A string for an XSD numeric, boolean, date, dateTime or time blank must
   match the XSD lexical form; `double` and `float` values must be finite.
-- `default_templates` raises `TemplateError` for a class or property IRI
-  that SPARQL cannot carry, instead of pasting it into the query.
+- `default_templates` no longer pastes a class or property IRI that SPARQL
+  cannot carry into the query.
 - LICENSE is the verbatim Apache License 2.0 text.
 
 ## 0.1.0 — 2026-12-15
