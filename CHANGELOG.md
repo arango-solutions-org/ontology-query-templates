@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.2.3 — 2026-12-26
 
 - `BOUND($name)` works on a filled blank: it is true. A template with
   `FILTER(!BOUND($name) || ?x = $name)`, the usual way to use an optional
