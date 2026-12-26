@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- `Plan.from_dict` refuses a key it does not know, such as `input` for
+  `inputs`; it used to ignore it. `inputs` must be an object or null.
+- Three inputs that raised another exception now raise `TemplateError`: a
+  template or a plan nested too deeply to read, and an integer with more digits
+  than Python converts to text.
+
 Changes to the automatic templates (`default_templates`).
 
 - A property whose range is `rdfs:Literal`, `rdf:langString`, `rdf:HTML`,
@@ -12,6 +18,14 @@ Changes to the automatic templates (`default_templates`).
 - The search by name on an `rdf:langString` property compares the text of the
   name, so it finds `"Ann"@en`. It used to find nothing.
 - A class or a key link passed twice counts once, instead of raising.
+
+## 0.2.3 — 2026-12-26
+
+- `BOUND($name)` works on a filled blank: it is true. A template with
+  `FILTER(!BOUND($name) || ?x = $name)`, the usual way to use an optional
+  blank, passed `check_template` but did not compile once the blank was given
+  a value. When an inner template filled the blank and its column was empty,
+  the filter let every row through; it now lets none through.
 
 ## 0.2.2 — 2026-12-26
 
