@@ -45,7 +45,14 @@ CODEPOINT_ESCAPE_RE = re.compile(r"\\u[0-9A-Fa-f]{4}|\\U[0-9A-Fa-f]{8}")
 #: space, control character or ``<>"{}|^`\``.
 _IRI_RE = re.compile(r"[A-Za-z][A-Za-z0-9+.\-]*:[^<>\"{}|^`\\\x00-\x20]*")
 
-_WORD_CHARS = r"[^\s{}()<>\"'#?$,;.\[\]=!&|*/+^@]"
+#: One character of a word. A backslash escape in a prefixed name (SPARQL 1.1
+#: ``PN_LOCAL_ESC``, plus ``\"``, which rdflib also reads) is part of the word:
+#: in ``c:cost\$v`` the ``$`` starts no variable, and in ``c:a\#b`` the ``#``
+#: starts no comment.
+_WORD_CHARS = (
+    r"(?:\\[_~.\-!$&\"'()*+,;=/?#@%]"
+    r"|[^\s{}()<>\"'#?$,;.\[\]=!&|*/+^@\\])"
+)
 
 _TOKEN_RE = re.compile(
     "|".join(

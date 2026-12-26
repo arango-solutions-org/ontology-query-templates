@@ -2,7 +2,22 @@
 
 ## 0.2.3 — 2026-12-26
 
-- First release on PyPI: `pip install ontology-query-templates`.
+First release on PyPI: `pip install ontology-query-templates`.
+
+Two security fixes:
+
+- `compile_plan` drops a row in which an inner template has no value for its
+  `output` column. Such a row left the outer blank a free variable, so the
+  outer query matched every value instead of none. The automatic `...Details`
+  templates, whose columns are all optional, were affected. The compiled
+  sub-query gains a `FILTER(BOUND(...))` where the value may be missing, and
+  `inline_flat=True` keeps that inner template as a sub-query.
+- A backslash escape in a prefixed name, such as `c:cost\$v`, is read as part
+  of the name. The `$v` was filled as if it were a blank, which could let a
+  value change the query.
+
+Other changes:
+
 - `BOUND($name)` works on a filled blank: it is true. A template with
   `FILTER(!BOUND($name) || ?x = $name)`, the usual way to use an optional
   blank, passed `check_template` but did not compile once the blank was given

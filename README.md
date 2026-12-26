@@ -189,8 +189,9 @@ print(compiled.sparql)
 
 `compile_plan` checks every template it uses, keeps the outer template's query
 whole, and joins each inner template as a sub-query that returns only its
-`output` column under a fresh variable name. The compiled query is parsed
-before it is returned.
+`output` column under a fresh variable name. A row in which the inner template
+has no value for that column is dropped, so a missing value matches nothing.
+The compiled query is parsed before it is returned.
 
 A system that cannot run a sub-query everywhere — a federation that runs one
 only where the whole query reads one source — can pass `inline_flat=True`.
@@ -200,8 +201,9 @@ its projection is plain variables (no `DISTINCT`, `REDUCED`, expression or
 group, no `BIND`), and nothing follows the group (no `GROUP BY`, `HAVING`,
 `ORDER BY`, `LIMIT` or `OFFSET`). Each of its variables is renamed fresh and
 its `output` column takes the name that fills the outer blank, so the answers
-are the sub-query's, row for row. An inner template that is not flat, or one
-nested in an outer template that projects `*`, stays a sub-query.
+are the sub-query's, row for row. An inner template that is not flat, one
+whose `output` column can be empty, or one nested in an outer template that
+projects `*`, stays a sub-query.
 
 Build the automatic per-class templates and describe them for a model prompt:
 

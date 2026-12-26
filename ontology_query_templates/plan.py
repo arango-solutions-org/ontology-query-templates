@@ -94,6 +94,12 @@ def compile_plan(
     result is the same join a sub-query gives, written as one group. A
     consumer that cannot run a sub-query across its sources can still run
     the plan. An inner template that is not flat stays a sub-query.
+
+    A row in which an inner template has no value for its ``output`` column
+    (a column from an ``OPTIONAL``, say) fills no blank and is dropped: a
+    template may add ``FILTER(BOUND(...))`` to its sub-query for this. Such
+    an inner template is never inlined.
+
     The compiled query is parsed, and checked again for ``MINUS``,
     ``SERVICE``, ``VALUES`` and ``FROM``, before it is returned.
     """
@@ -269,12 +275,16 @@ def _compile_node(
             assert child.output is not None
             fresh = ctx.fresh(child.output, taken)
             taken.add(fresh)
-            flat = _flat_body(inner) if inline else None
+            bound = _always_bound(inner, child.output)
+            flat = _flat_body(inner) if inline and bound else None
             if flat is not None:
                 inner_blocks.append(_inlined(flat, child.output, fresh, ctx, taken))
             else:
+                # A row with no value for the output would leave the outer
+                # blank a free variable, which matches everything.
+                group = inner if bound else f"{{ {inner} }}\nFILTER(BOUND(?{child.output}))"
                 inner_blocks.append(
-                    f"{{ SELECT (?{child.output} AS ?{fresh}) WHERE {{\n{inner}\n}} }}"
+                    f"{{ SELECT (?{child.output} AS ?{fresh}) WHERE {{\n{group}\n}} }}"
                 )
             replacements[name] = f"?{fresh}"
         else:
@@ -296,6 +306,36 @@ def _compile_node(
     if inner_blocks:
         filled = _join_first(filled, "\n".join(inner_blocks))
     return render(filled).strip(), max_depth
+
+
+def _always_bound(select: str, output: str) -> bool:
+    """True if every row of *select* is sure to have a value for ``?output``.
+
+    It is when the variable stands in a pattern of the WHERE group itself:
+    outside any nested group (``OPTIONAL``, ``UNION``, a sub-query) and outside
+    parentheses (``FILTER``, ``BIND``, a projected expression). A query that
+    may aggregate is not sure to: with no ``GROUP BY`` it has one row even when
+    nothing matches. Any other query may well bind the variable too, but is
+    answered ``False``.
+    """
+    tokens = tokenize(select)
+    _declared, _has_base, body_at = prologue(tokens)
+    select_at = select_index(tokens, body_at)
+    open_at = where_open(tokens, select_at)
+    close_at = matching_brace(tokens, open_at)
+    if any(t.kind == "lparen" for t in (*tokens[select_at:open_at], *tokens[close_at:])):
+        return False  # an expression in the projection or a modifier may aggregate
+    if tokens[significant(tokens, open_at + 1)].is_keyword("SELECT"):
+        return False  # the group is itself a sub-query
+    brace = paren = 0
+    for tok in tokens[open_at + 1 : close_at]:
+        if tok.kind in {"lbrace", "rbrace"}:
+            brace += 1 if tok.kind == "lbrace" else -1
+        elif tok.kind in {"lparen", "rparen"}:
+            paren += 1 if tok.kind == "lparen" else -1
+        elif tok.kind == "var" and brace == paren == 0 and tok.var_name == output:
+            return True
+    return False
 
 
 def _bound_is_true(tokens: list[Token], filled: set[str]) -> list[Token]:

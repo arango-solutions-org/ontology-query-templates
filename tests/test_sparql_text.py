@@ -89,6 +89,15 @@ def test_sub_select_spans() -> None:
     assert render(tokens[start : end + 1]) == "{ SELECT ?o WHERE { ?o ?q ?r } }"
 
 
+@pytest.mark.parametrize("ch", list("_~.-!$&\"'()*+,;=/?#@%"))
+def test_a_backslash_escape_stays_inside_a_prefixed_name(ch: str) -> None:
+    text = f"SELECT ?x WHERE {{ ?x c:a\\{ch}b ?y }}"
+    tokens = tokenize(text)
+    assert f"c:a\\{ch}b" in [t.text for t in tokens if t.kind == "word"]
+    assert var_names(tokens) == (set(), {"x", "y"})
+    assert render(tokens) == text
+
+
 def test_render_drops_comments_only() -> None:
     text = 'SELECT ?x WHERE { ?x <http://e/p#frag> "#not a comment" } # comment'
     assert render(tokenize(text)) == 'SELECT ?x WHERE { ?x <http://e/p#frag> "#not a comment" } '
