@@ -30,6 +30,11 @@ def load_templates(graph: Graph) -> TemplateCatalog:
     automatic templates need no person's approval, and the template vocabulary
     has no term yet that records one.
 
+    A value that must be single (``sh:select``, or a blank's or column's
+    ``sh:path``, ``sh:class``, ``sh:datatype``, ``sh:optional`` or ``tq:var``)
+    and is given twice raises :class:`TemplateError`, and so does an
+    ``sh:class`` or ``sh:datatype`` that is not an IRI.
+
     Does not run safety checks; call :func:`check_template` before serving a
     template.
     """
@@ -47,6 +52,8 @@ def load_templates(graph: Graph) -> TemplateCatalog:
 
 
 def _load_one(graph: Graph, iri: URIRef, for_class: URIRef | None) -> QueryTemplate:
+    if len(set(graph.objects(iri, SH.select))) > 1:
+        raise TemplateError(f"{iri} has more than one sh:select")
     select = _required_literal(graph, iri, SH.select)
     description = _one_literal(graph, iri, SH.description) or ""
     examples = tuple(
@@ -107,40 +114,50 @@ def _load_prefixes(graph: Graph, iri: URIRef) -> tuple[tuple[str, str], ...]:
 
 
 def _load_parameter(graph: Graph, node: Node) -> Parameter:
-    path = graph.value(node, SH.path)
+    path = _one(graph, node, SH.path, "sh:path")
     if not isinstance(path, URIRef):
         raise TemplateError(f"sh:parameter missing sh:path URI: {node}")
-    class_iri = graph.value(node, SH["class"])
-    datatype = graph.value(node, SH.datatype)
-    optional_term = graph.value(node, SH.optional)
+    class_iri = _one_uri(graph, node, SH["class"], "sh:class")
+    datatype = _one_uri(graph, node, SH.datatype, "sh:datatype")
+    optional_term = _one(graph, node, SH.optional, "sh:optional")
     optional = bool(
         optional_term is not None and str(optional_term).lower() in {"true", "1"}
     )
-    if class_iri is not None and not isinstance(class_iri, URIRef):
-        raise TemplateError(f"sh:class must be a URI: {class_iri}")
-    if datatype is not None and not isinstance(datatype, URIRef):
-        raise TemplateError(f"sh:datatype must be a URI: {datatype}")
     return Parameter(
         path=path,
         name=_local_name(path),
-        class_iri=class_iri if isinstance(class_iri, URIRef) else None,
-        datatype=datatype if isinstance(datatype, URIRef) else None,
+        class_iri=class_iri,
+        datatype=datatype,
         optional=optional,
     )
 
 
 def _load_return(graph: Graph, node: Node) -> ReturnColumn:
-    var_term = graph.value(node, VAR)
+    var_term = _one(graph, node, VAR, "tq:var")
     if var_term is None:
         raise TemplateError(f"tq:returns missing tq:var: {node}")
-    var = str(var_term).lstrip("?")
-    class_iri = graph.value(node, SH["class"])
-    datatype = graph.value(node, SH.datatype)
     return ReturnColumn(
-        var=var,
-        class_iri=class_iri if isinstance(class_iri, URIRef) else None,
-        datatype=datatype if isinstance(datatype, URIRef) else None,
+        var=str(var_term).lstrip("?"),
+        class_iri=_one_uri(graph, node, SH["class"], "sh:class"),
+        datatype=_one_uri(graph, node, SH.datatype, "sh:datatype"),
     )
+
+
+def _one(graph: Graph, subject: Node, predicate: URIRef, shown: str) -> Node | None:
+    """The one value of *predicate* on *subject*, or ``None``; two are an error,
+    since either could be the one its author meant."""
+    values = list(graph.objects(subject, predicate))
+    if len(values) > 1:
+        listed = ", ".join(sorted(str(v) for v in values))
+        raise TemplateError(f"{shown} has {len(values)} values, expected one: {listed}")
+    return values[0] if values else None
+
+
+def _one_uri(graph: Graph, subject: Node, predicate: URIRef, shown: str) -> URIRef | None:
+    value = _one(graph, subject, predicate, shown)
+    if value is not None and not isinstance(value, URIRef):
+        raise TemplateError(f"{shown} must be a URI: {value}")
+    return value
 
 
 def _required_literal(graph: Graph, subject: Identifier, predicate: URIRef) -> str:
