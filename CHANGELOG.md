@@ -2,6 +2,7 @@
 
 ## 0.2.3 — 2026-12-26
 
+- First release on PyPI: `pip install ontology-query-templates`.
 - `BOUND($name)` works on a filled blank: it is true. A template with
   `FILTER(!BOUND($name) || ?x = $name)`, the usual way to use an optional
   blank, passed `check_template` but did not compile once the blank was given
@@ -31,9 +32,8 @@ Changes to the automatic templates (`default_templates`).
 
 ## 0.2.2 — 2026-12-26
 
-- First release on PyPI: `pip install ontology-query-templates`. The library
-  behaves as it does in 0.2.1.
-- Pushing a version tag publishes that version to PyPI.
+- Pushing a version tag publishes that version to PyPI. This version was not
+  published there; the library behaves as it does in 0.2.1.
 
 ## 0.2.1 — 2026-12-26
 
