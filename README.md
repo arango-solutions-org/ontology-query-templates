@@ -140,6 +140,11 @@ else raises `TemplateError`. The form of a value for any other datatype
 written into the query as an RDF term, escaped, so a brace, quote, backslash
 or newline in a value cannot change the query.
 
+**Optional blanks.** A blank with `sh:optional true` may be left out of a
+plan; it is then an ordinary, unbound variable. `BOUND($name)` is true when
+the blank is filled, so `FILTER(!BOUND($status) || ?s = $status)` filters by
+status only when one is given.
+
 **Approval.** `QueryTemplate.approved` records whether a template may be used
 without a person reviewing it first. Automatic templates (`default_templates`)
 have `approved=True`. Templates read from RDF load with `approved=False`,
