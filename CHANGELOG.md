@@ -8,6 +8,14 @@
   template or a plan nested too deeply to read, and an integer with more digits
   than Python converts to text.
 
+## 0.2.3 — 2026-12-26
+
+- `BOUND($name)` works on a filled blank: it is true. A template with
+  `FILTER(!BOUND($name) || ?x = $name)`, the usual way to use an optional
+  blank, passed `check_template` but did not compile once the blank was given
+  a value. When an inner template filled the blank and its column was empty,
+  the filter let every row through; it now lets none through.
+
 ## 0.2.2 — 2026-12-26
 
 - First release on PyPI: `pip install ontology-query-templates`. The library
