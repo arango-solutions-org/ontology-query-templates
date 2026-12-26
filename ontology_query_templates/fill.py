@@ -1,4 +1,4 @@
-"""Turn a value for a blank into an RDF term of the blank's type (ADR-0018 D4).
+"""Turn a value for a blank into an RDF term of the blank's type.
 
 A blank declares ``sh:class`` (it wants an IRI) or ``sh:datatype`` (it wants
 a literal of exactly that datatype). :func:`blank_term` checks a value

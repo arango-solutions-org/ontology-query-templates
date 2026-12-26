@@ -1,13 +1,33 @@
 # ontology-query-templates
 
-Checked, typed, composable SPARQL query templates kept with an ontology. A
-question is answered from a template (or a typed plan that chains them) before
-a model writes SPARQL from scratch.
+[![CI](https://github.com/arango-solutions-org/ontology-query-templates/actions/workflows/ci.yml/badge.svg)](https://github.com/arango-solutions-org/ontology-query-templates/actions/workflows/ci.yml)
+[![License: Apache-2.0](https://img.shields.io/badge/license-Apache--2.0-blue.svg)](https://github.com/arango-solutions-org/ontology-query-templates/blob/main/LICENSE)
 
-This is the engine decided in ADR-0018 of the Contextual Data Fabric, a
-private repository; the rules this library enforces are described below. It
-has no database and makes no model calls — only RDF in, SPARQL and
-descriptions out — so the fabric, AOE and arango-sparql-py can share it.
+Checked, typed, composable SPARQL query templates kept with an ontology.
+
+A language model that writes SPARQL from scratch can get it wrong in ways that
+are hard to spot. With this library, a model (or any other caller) picks a
+template that has already been checked, or chains several in a small typed
+plan, and supplies only the values. The library:
+
+- loads templates written in RDF, next to the ontology they query;
+- checks each one: it must be a read-only `SELECT` whose blanks can be filled
+  safely;
+- builds a set of templates automatically from an ontology's classes and
+  properties;
+- describes the templates compactly for a model prompt;
+- compiles a plan and its values into one SPARQL query.
+
+It connects to no database and makes no model calls: RDF goes in, SPARQL and
+descriptions come out. Run the SPARQL on any engine you like.
+
+The project is in alpha: the API and the checks can change between 0.x
+releases. The [changelog](https://github.com/arango-solutions-org/ontology-query-templates/blob/main/CHANGELOG.md)
+lists what changed.
+
+## Install
+
+Python 3.11 or later.
 
 ```bash
 pip install "ontology-query-templates @ git+https://github.com/arango-solutions-org/ontology-query-templates.git"
@@ -18,7 +38,8 @@ The package is not on PyPI yet. To pin a version, add its tag after `.git`, such
 ## Vocabulary (`tq:`)
 
 Three terms SHACL does not supply live under
-`https://arango.ai/ns/ontology-query-templates#` (prefix `tq`):
+`https://arango.ai/ns/ontology-query-templates#` (prefix `tq`). The namespace
+is an identifier; there is no page at that address.
 
 | Term | Role |
 | --- | --- |
@@ -45,7 +66,7 @@ query is `sh:select`; examples are `skos:example`. The blank named by
     a owl:Ontology ;
     sh:declare [ sh:prefix "c" ; sh:namespace "https://example.org/onto#"^^xsd:anyURI ] .
 
-c:Account tq:template tq:accountByName .
+c:Account tq:template tq:accountByName , tq:accountContracts .
 
 tq:accountByName
     a tq:QueryTemplate ;
@@ -57,6 +78,19 @@ tq:accountByName
     sh:select """
       SELECT ?account WHERE {
         ?account a c:Account ; c:name $name .
+      }
+    """ .
+
+tq:accountContracts
+    a tq:QueryTemplate ;
+    sh:description "Given an account, list its contracts." ;
+    sh:prefixes <https://example.org/onto> ;
+    sh:parameter [ sh:path tq:account ; sh:class c:Account ] ;
+    tq:returns [ tq:var "contract" ; sh:class c:Contract ] ;
+    skos:example "What contracts does Northwind have?" ;
+    sh:select """
+      SELECT ?contract WHERE {
+        ?contract a c:Contract ; c:account $account .
       }
     """ .
 ```
@@ -102,15 +136,19 @@ else raises `TemplateError`. The form of a value for any other datatype
 written into the query as an RDF term, escaped, so a brace, quote, backslash
 or newline in a value cannot change the query.
 
-**Approval.** Templates read from RDF load with `approved=False`. ADR-0018 D6
-lets only the automatic templates (`default_templates`) serve without a
-person's approval; the vocabulary has no term yet that records one for a
-loaded template. Approval is not the safety check: every template, automatic
-or not, must pass `check_template` and the fabric's source checks.
+**Approval.** `QueryTemplate.approved` records whether a template may be used
+without a person reviewing it first. Automatic templates (`default_templates`)
+have `approved=True`. Templates read from RDF load with `approved=False`,
+because the vocabulary has no term yet that records an approval. The library
+does not act on the flag: your application decides what to do with an
+unapproved template. Approval is not the safety check: every template,
+automatic or not, must pass `check_template`.
 
 ## Use
 
-Load templates, check them, compile a plan:
+Load templates, check them, compile a plan. With the example above saved as
+`templates.ttl`, this finds the account named Northwind and lists its
+contracts:
 
 ```python
 from rdflib import Graph
@@ -159,7 +197,12 @@ nested in an outer template that projects `*`, stays a sub-query.
 Build the automatic per-class templates and describe them for a model prompt:
 
 ```python
+from rdflib import Graph, Namespace
 from ontology_query_templates import KeyLink, default_templates, describe_templates
+
+C = Namespace("https://example.org/onto#")
+ontology = Graph().parse("ontology.ttl", format="turtle")
+links = [KeyLink(C.Usage, C.accountId, C.Account, C.accountId)]  # optional; see below
 
 catalog = default_templates(ontology, key_links=links)
 print(describe_templates(catalog))
@@ -191,8 +234,42 @@ skip is logged as a warning and listed in `catalog.skipped`.
 
 ## What this library does not do
 
-- Fill blanks as ArangoDB bind parameters — that is arango-sparql-py.
-- Translate or test-run templates on a live source — arango-sparql-py (AQL) and
-  the fabric (Ontop).
-- Choose a template for an English question or amend FR-19 — the fabric.
-- Author or version templates in a UI — AOE, after the trial.
+- Run queries, or test a template against a live source. `check_template` sees
+  only the SPARQL and the blanks, so check separately that your source can
+  answer a template.
+- Translate SPARQL to another query language. For ArangoDB, see
+  [arango-sparql-py](https://github.com/arango-solutions-org/arango-sparql-py),
+  which translates SPARQL to AQL.
+- Choose a template for a question. `describe_templates` gives a model what it
+  needs to choose; calling the model is up to you.
+- Provide a UI for writing or versioning templates.
+
+## Development
+
+```bash
+git clone https://github.com/arango-solutions-org/ontology-query-templates.git
+cd ontology-query-templates
+python -m venv .venv && source .venv/bin/activate
+pip install -e ".[dev]"
+
+ruff check .
+mypy
+pytest
+```
+
+CI runs the same checks on Python 3.11, 3.12 and 3.13.
+
+## Contributing
+
+Report bugs and ask questions in
+[issues](https://github.com/arango-solutions-org/ontology-query-templates/issues).
+Pull requests are welcome; contributors outside Arango must first sign a
+contributor license agreement, as the
+[contributing guide](https://github.com/arango-solutions-org/.github/blob/main/CONTRIBUTING.md)
+explains. Report security problems privately, as the
+[security policy](https://github.com/arango-solutions-org/ontology-query-templates/blob/main/SECURITY.md)
+describes.
+
+## License
+
+[Apache License 2.0](https://github.com/arango-solutions-org/ontology-query-templates/blob/main/LICENSE)

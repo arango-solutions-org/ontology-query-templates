@@ -26,12 +26,12 @@ def load_templates(graph: Graph) -> TemplateCatalog:
     ``sh:prefix`` and ``sh:namespace``) and kept on
     :attr:`QueryTemplate.prefixes`.
 
-    Every loaded template is **unapproved** (``approved=False``): ADR-0018 D6
-    lets only the automatic templates serve without a person's approval, and
-    the template vocabulary has no term yet that records one.
+    Every loaded template is **unapproved** (``approved=False``): only the
+    automatic templates need no person's approval, and the template vocabulary
+    has no term yet that records one.
 
-    Does not run safety checks; call :func:`check_template` (or the fabric's
-    source checks) before serving a template.
+    Does not run safety checks; call :func:`check_template` before serving a
+    template.
     """
     class_of: dict[URIRef, URIRef] = {}
     for cls, tmpl in graph.subject_objects(TEMPLATE):

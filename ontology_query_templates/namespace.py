@@ -1,4 +1,4 @@
-"""The three fabric-owned terms that SHACL does not supply (ADR-0018 D1, D5)."""
+"""The ``tq:`` terms, for what SHACL does not supply."""
 
 from __future__ import annotations
 

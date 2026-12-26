@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- The README and docstrings explain the library without reference to private
+  repositories, and the README's examples run as written.
+- Added a security policy.
+
 ## 0.2.0 — 2026-12-26
 
 Checks that let a template through and then failed, or lost a column, later
@@ -26,12 +32,11 @@ Nested plans without a sub-query.
 - `compile_plan(..., inline_flat=True)` joins a flat inner template into the
   outer query's group instead of as a sub-query, with its variables renamed
   fresh; the answers are the same row for row. The default is unchanged. A
-  system that runs a sub-query only on one source (contextual-data-fabric's
-  federation planner) can run a nested plan this way. See the README for
-  what counts as flat.
+  system that runs a sub-query only on one source, as some federated query
+  planners do, can run a nested plan this way. See the README for what counts
+  as flat.
 
-Automatic templates a federation can plan, and links declared as shared keys
-(contextual-data-fabric#558).
+Automatic templates a federation can plan, and links declared as shared keys.
 
 - The search by name now names the class's own `*name` datatype property
   (`?item a C ; c:accountName $name`) instead of matching `rdfs:label` or any
@@ -70,7 +75,7 @@ before are now refused; see the README for the full list of checks.
   name, so its other columns cannot join the outer query by accident. The
   outer template's projection, `DISTINCT`, `ORDER BY` and `LIMIT` are kept.
 - Templates loaded from RDF are unapproved; `QueryTemplate.approved` defaults
-  to `False`. The automatic templates stay approved (ADR-0018 D6).
+  to `False`. The automatic templates stay approved.
 - Default templates: a property such as `start-date` becomes the variable
   `?start_date`; classes or properties that share a local name get distinct
   template names instead of an error.
@@ -87,10 +92,10 @@ before are now refused; see the README for the full list of checks.
 
 ## 0.1.0 — 2026-12-15
 
-Initial release for ADR-0018:
+Initial release:
 
 - Load `tq:QueryTemplate` nodes from an RDF graph.
-- Static D4 checks (read-only, SHACL 2017 pre-binding bans, reserved blank names).
+- Static checks (read-only, SHACL 2017 pre-binding bans, reserved blank names).
 - Type-check and compile typed plans that chain templates into one SPARQL query.
 - Automatic per-class templates (`byName`, object-property links, `details`).
 - Compact model-facing descriptions.
