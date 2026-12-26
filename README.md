@@ -30,10 +30,14 @@ lists what changed.
 Python 3.11 or later.
 
 ```bash
-pip install "ontology-query-templates @ git+https://github.com/arango-solutions-org/ontology-query-templates.git"
+pip install ontology-query-templates
 ```
 
-The package is not on PyPI yet. To pin a version, add its tag after `.git`, such as `@v0.2.1`.
+To try unreleased changes, install from `main`:
+
+```bash
+pip install "ontology-query-templates @ git+https://github.com/arango-solutions-org/ontology-query-templates.git"
+```
 
 ## Vocabulary (`tq:`)
 
