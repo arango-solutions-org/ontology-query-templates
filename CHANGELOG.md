@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.2.2 — 2026-12-26
+
+- First release on PyPI: `pip install ontology-query-templates`. The library
+  behaves as it does in 0.2.1.
+- Pushing a version tag publishes that version to PyPI.
+
 ## 0.2.1 — 2026-12-26
 
 - The README and docstrings explain the library without reference to private
