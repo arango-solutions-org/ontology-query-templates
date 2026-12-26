@@ -223,7 +223,9 @@ For each class the automatic templates are:
   name ends in `name` (`accountByName` for `c:accountName`; `contactByFullName`
   and `contactByNickname` when a class has two). The query names the
   property, so a source that maps no `rdfs:label` and takes no variable
-  predicate can still answer it. A class with no such property gets none;
+  predicate can still answer it. A property whose range is `rdf:langString`
+  is matched on its text, whatever the language tag. A class with no such
+  property gets none;
 - **its details**: its datatype properties, for a given instance;
 - **each object property, both ways**: what a given instance links to, and,
   when the property's range is a class, which instances link to a given one
