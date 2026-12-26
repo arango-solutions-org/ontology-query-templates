@@ -33,18 +33,29 @@ Lines marked **lead** are places to look, not findings. Check them like anything
 
 1. Read `README.md` and the docstrings of `check_template`, `compile_plan` and
    `default_templates`. They say what is deliberate.
-2. Run what CI runs, so the audit starts from a known state:
+2. Read what is already known: the open issues, and the descriptions of recent pull
+   requests, which list defects found and left alone. Report one of these as known, with
+   its link, not as new.
 
    ```sh
-   .venv/bin/ruff check .
-   .venv/bin/mypy
-   .venv/bin/pytest -q
+   gh issue list
+   gh pr list --state all --limit 20
    ```
 
-3. Read all of `ontology_query_templates/`. It is small enough to read in full, so do
+3. Run what CI runs (`.github/workflows/ci.yml` is the authority), so the audit starts
+   from a known state. In an environment with `pip install -e ".[dev]"`:
+
+   ```sh
+   ruff check .
+   mypy
+   pytest -q
+   D=$(mktemp -d) && python -m build -o "$D" && python -m twine check "$D"/*
+   ```
+
+4. Read all of `ontology_query_templates/`. It is small enough to read in full, so do
    that rather than sampling. If you split the work between subagents, give each one the
    repo context below and verify its headline claims yourself.
-4. Rank by consequence, distinguish deliberate design from drift, skip trivia, and state
+5. Rank by consequence, distinguish deliberate design from drift, skip trivia, and state
    what came up clean.
 
 Put scratch scripts outside the repository.
@@ -81,8 +92,8 @@ is fine. The sharpest findings are **a value and a copy of it that can disagree*
 - `_MAX_DEPTH` in `plan.py`: whether a caller is told the limit anywhere;
 - vocabulary IRIs written out where rdflib or `namespace.py` already names them.
 
-The upper bounds on `hatchling` and `pyparsing` are deliberate; the reason for the first
-is beside it. Check whether that reason still holds before proposing to lift it.
+The upper bounds on `hatchling`, `rdflib` and `pyparsing` are deliberate. The reason for
+the first is beside it; check whether it still holds before proposing to lift it.
 
 ### 3. Security
 
@@ -115,7 +126,8 @@ Demand a concrete path: who the attacker is, what they control, what they get. L
 anything without one as hardening rather than a vulnerability.
 
 **This repository is public. Never put an unfixed vulnerability in an issue, PR, commit
-or file here.** Report it to the user only, and let them choose the route.
+or file here.** Report it to the user only. `SECURITY.md` says what counts as a
+security bug and gives the private route.
 
 ### 4. Documentation consistency
 
@@ -156,10 +168,9 @@ specification:
   starting from the error message?
 - **Bloat.** Rationale that has grown into the rule, history that belongs in the
   changelog, the same rule said twice in different words.
-- **Citations.** A docstring that cites an ADR section must also make sense to a reader
-  who cannot open it.
-
-Do not quote or summarise the private ADR in anything written to this repository.
+- **Self-contained.** The README, docstrings and error messages make sense to a reader
+  who can open only this repository. A rule that is stated by citing a private document
+  is a finding: state the rule itself.
 
 ## Prefer a test over a finding
 
@@ -169,16 +180,17 @@ guard nobody has watched fail is not yet a guard.
 
 Already guarded, so do not propose again:
 
-- the README's Turtle example loads, checks and compiles (`tests/test_readme.py`);
+- the README's examples (`tests/test_readme.py`; read it to see which ones it covers);
 - the wheel builds, passes `twine check`, installs and imports (`ci.yml`);
 - strict typing of the package (`mypy`, configured in `pyproject.toml`).
 
 Candidates as of 2026-12-26 — check that they are still missing before proposing:
 
-- the README's Python examples run, given an ontology that has the templates they name;
 - the README's install tag matches `__version__` and the top changelog entry;
 - every name in `__all__` appears in the README or the package docstring;
-- random values round-trip through `sparql_term` and the parser unchanged.
+- for random values that `blank_term` accepts, the term it returns survives `sparql_term`
+  and the parser unchanged. Compare terms, not the caller's input: some values are
+  normalised on the way in, such as the integer `007`, which becomes `7`.
 
 ## Repo context
 
@@ -188,9 +200,9 @@ Candidates as of 2026-12-26 — check that they are still missing before proposi
   them, `_sparql_text.py` is the token layer under all of it.
 - "What this library does not do" in the README is the scope. A proposal to add one of
   those things is not an improvement.
-- Other projects install it by git tag and import its public names. Say when a fix
-  changes the API, changes a generated template's name or text, or refuses a template
-  that passed before; each needs a changelog entry.
+- Other projects import its public names and pin an exact version or commit. Say when a
+  fix changes the API, changes a generated template's name or text, or refuses a
+  template that passed before; each needs a changelog entry.
 - `mypy` covers the package, not `tests/`.
 - Keep names of customers, hosts and private documents out of anything the review writes
   into the tree, a commit, an issue or a PR. If the tree already holds one, report it to
