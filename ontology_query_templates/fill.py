@@ -142,7 +142,7 @@ def sparql_term(term: URIRef | Literal) -> str:
 def _iri_term(where: str, class_iri: URIRef, value: Any) -> URIRef:
     if isinstance(value, Literal) or not isinstance(value, str):
         raise TemplateError(
-            f"{where} wants an IRI of class {class_iri}; got {type(value).__name__} {value!r}"
+            f"{where} wants an IRI of class {class_iri}; got {type(value).__name__} {_shown(value)}"
         )
     if not is_iri(value):
         raise TemplateError(f"{where} wants an IRI of class {class_iri}; {value!r} is not one")
@@ -177,12 +177,12 @@ def _literal_term(where: str, datatype: URIRef, value: Any) -> Literal:
         if lit.datatype != datatype:
             raise TemplateError(f"{want}; got a {type(value).__name__} ({lit.datatype})")
         return lit
-    raise TemplateError(f"{want}; got {type(value).__name__} {value!r}")
+    raise TemplateError(f"{want}; got {type(value).__name__} {_shown(value)}")
 
 
 def _number(want: str, value: int | float | Decimal, datatype: URIRef) -> Literal:
     if datatype == XSD.string:
-        raise TemplateError(f"{want}; got the number {value!r}")
+        raise TemplateError(f"{want}; got the number {_shown(value)}")
     if isinstance(value, float) and not math.isfinite(value):
         raise TemplateError(f"{want}; {value!r} is not a finite number")
     if isinstance(value, Decimal) and not value.is_finite():
@@ -190,7 +190,10 @@ def _number(want: str, value: int | float | Decimal, datatype: URIRef) -> Litera
     if datatype in _INTEGER_TYPES and not isinstance(value, int):
         raise TemplateError(f"{want}; {value!r} is not an integer")
     if isinstance(value, int):
-        lexical = str(value)
+        try:
+            lexical = str(value)
+        except ValueError as exc:  # Python limits how many digits it converts
+            raise TemplateError(f"{want}; the integer has too many digits") from exc
     elif datatype == XSD.decimal:
         # xsd:decimal has no exponent form: write 1e+20 as 100000000000000000000.
         lexical = format(Decimal(repr(value)) if isinstance(value, float) else value, "f")
@@ -199,6 +202,13 @@ def _number(want: str, value: int | float | Decimal, datatype: URIRef) -> Litera
     else:
         lexical = str(value)
     return _checked(want, lexical, datatype)
+
+
+def _shown(value: Any) -> str:
+    try:
+        return repr(value)
+    except ValueError:  # an integer with more digits than Python converts
+        return "with too many digits to show"
 
 
 def _checked(want: str, lexical: str, datatype: URIRef) -> Literal:
