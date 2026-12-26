@@ -13,7 +13,7 @@ descriptions out — so the fabric, AOE and arango-sparql-py can share it.
 pip install "ontology-query-templates @ git+https://github.com/arango-solutions-org/ontology-query-templates.git"
 ```
 
-The package is not on PyPI yet. To pin a version, add `@<commit>` after `.git`.
+The package is not on PyPI yet. To pin a version, add its tag after `.git`, such as `@v0.2.0`.
 
 ## Vocabulary (`tq:`)
 

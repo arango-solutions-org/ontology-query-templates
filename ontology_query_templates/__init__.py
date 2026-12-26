@@ -32,7 +32,7 @@ from ontology_query_templates.namespace import TQ
 from ontology_query_templates.plan import compile_plan, typecheck_plan
 from ontology_query_templates.validate import check_template
 
-__version__ = "0.1.0"
+__version__ = "0.2.0"
 
 __all__ = [
     "TQ",

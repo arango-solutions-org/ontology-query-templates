@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.2.0 — 2026-12-26
 
 Checks that let a template through and then failed, or lost a column, later
 (#1). Some templates that passed `check_template` before are now refused.
