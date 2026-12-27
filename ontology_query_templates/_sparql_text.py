@@ -97,6 +97,11 @@ class Token:
         """A ``$name`` variable: the form this library reserves for blanks."""
         return self.kind == "var" and self.text.startswith("$")
 
+    @property
+    def is_blank_node(self) -> bool:
+        """A labelled blank node, ``_:label``."""
+        return self.kind == "word" and self.text.startswith("_:")
+
     def is_keyword(self, keyword: str) -> bool:
         return self.kind == "word" and self.text.upper() == keyword
 
@@ -273,3 +278,8 @@ def var_names(tokens: list[Token]) -> tuple[set[str], set[str]]:
     dollar = {t.var_name for t in tokens if t.is_blank}
     question = {t.var_name for t in tokens if t.kind == "var" and not t.is_blank}
     return dollar, question
+
+
+def blank_node_labels(tokens: list[Token]) -> set[str]:
+    """Labels written as ``_:label``, without the ``_:``."""
+    return {t.text[2:] for t in tokens if t.is_blank_node}

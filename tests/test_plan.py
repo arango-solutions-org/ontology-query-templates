@@ -82,14 +82,17 @@ def test_plan_rejects_bad_output_type() -> None:
         typecheck_plan(plan, catalog, ontology=ontology)
 
 
-def test_plan_rejects_self_call() -> None:
+@pytest.mark.parametrize("outer_by_iri", [False, True])
+@pytest.mark.parametrize("inner_by_iri", [False, True])
+def test_plan_rejects_self_call(outer_by_iri: bool, inner_by_iri: bool) -> None:
     catalog, ontology = _setup()
+    name, iri = "accountContracts", str(catalog.get("accountContracts").iri)
     plan = Plan.from_dict(
         {
-            "use": "accountContracts",
+            "use": iri if outer_by_iri else name,
             "inputs": {
                 "account": {
-                    "use": "accountContracts",
+                    "use": iri if inner_by_iri else name,
                     "inputs": {"account": "http://example.org/a"},
                     "output": "contract",
                 }
