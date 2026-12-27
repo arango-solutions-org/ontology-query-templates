@@ -128,7 +128,9 @@ or parse a template: it puts the `sh:prefixes` declarations in front.
 - a blank stands alone as a `GROUP BY` or `ORDER BY` condition, where SPARQL
   does not take a value (`ORDER BY DESC($v)` and `HAVING(COUNT(?x) > $v)` are
   fine), or is listed in `tq:returns` (`SELECT *` returns it only until it is
-  filled).
+  filled);
+- a blank stands anywhere else its value cannot be written: a `sh:datatype`
+  blank as a predicate or a `GRAPH` name, where SPARQL takes no literal.
 
 **Values for blanks.** A `sh:class` blank takes an absolute IRI. A
 `sh:datatype` blank takes a literal of exactly that datatype: an rdflib
@@ -201,6 +203,10 @@ inside itself. The inner template's `output` column must have the class or
 datatype the blank declares. With `ontology=`, a column of a subclass fits too
 (by `rdfs:subClassOf`); without it, only the same class does.
 
+An outer template that takes an inner one must list its columns: with
+`SELECT *` the variable that joins the two would be a column of the result, so
+`compile_plan` refuses it.
+
 A system that cannot run a sub-query everywhere — a federation that runs one
 only where the whole query reads one source — can pass `inline_flat=True`.
 An inner template whose query is flat then joins the outer group directly:
@@ -211,7 +217,7 @@ group, no `BIND`), and nothing follows the group (no `GROUP BY`, `HAVING`,
 its `output` column takes the name that fills the outer blank, so the answers
 are the sub-query's, row for row. An inner template that is not flat, one
 whose `output` column can be empty, or one nested in an outer template that
-projects `*`, stays a sub-query.
+counts `DISTINCT *`, stays a sub-query.
 
 Build the automatic per-class templates and describe them for a model prompt:
 

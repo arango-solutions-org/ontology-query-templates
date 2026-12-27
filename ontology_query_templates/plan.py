@@ -11,6 +11,8 @@ from rdflib.plugins.sparql.parser import parseQuery
 
 from ontology_query_templates._sparql_text import (
     Token,
+    blank_node_labels,
+    bound_is_true,
     is_iri,
     is_prefix_name,
     matching_brace,
@@ -101,6 +103,9 @@ def compile_plan(
     template may add ``FILTER(BOUND(...))`` to its sub-query for this. Such
     an inner template is never inlined.
 
+    An outer template that projects ``*`` cannot take an inner template: the
+    variable that joins the two would become a column of the result.
+
     The compiled query is parsed, and checked again for ``MINUS``,
     ``SERVICE``, ``VALUES`` and ``FROM``, before it is returned.
     """
@@ -137,11 +142,11 @@ def _check_node(
         raise TemplateError("plan node needs 'use' or a literal value")
     if depth > _MAX_DEPTH:
         raise TemplateError(f"plan deeper than {_MAX_DEPTH} levels")
-    if node.use in seen:
-        raise TemplateError(f"template cannot call itself: {node.use}")
     tmpl = catalog.get(node.use)
+    if tmpl.local_name in seen:  # node.use may be the name or the IRI
+        raise TemplateError(f"template cannot call itself: {node.use}")
     check_template(tmpl)
-    next_seen = seen | {node.use}
+    next_seen = seen | {tmpl.local_name}
     param_by_name = {p.name: p for p in tmpl.parameters}
     for name, child in node.inputs.items():
         if name not in param_by_name:
@@ -152,6 +157,11 @@ def _check_node(
                 child, catalog, ontology, depth=depth + 1, seen=next_seen
             )
             assert child_tmpl is not None
+            if _selects_star(tmpl):
+                raise TemplateError(
+                    f"{tmpl.local_name}: SELECT * would also return the variable that joins "
+                    f"{child_tmpl.local_name}; list the columns to fill ${name} from a template"
+                )
             _check_nested_fill(tmpl, param, child, child_tmpl, ontology)
         else:
             # A literal input: the same check compile_plan applies when it
@@ -199,6 +209,15 @@ def _check_nested_fill(
             raise TemplateError(
                 f"datatype {out_col.datatype} cannot fill blank wanting {param.datatype}"
             )
+
+
+def _selects_star(tmpl: QueryTemplate) -> bool:
+    tokens = tokenize(tmpl.select)
+    _declared, _has_base, body_at = prologue(tokens)
+    at = significant(tokens, select_index(tokens, body_at) + 1)
+    if tokens[at].is_keyword("DISTINCT") or tokens[at].is_keyword("REDUCED"):
+        at = significant(tokens, at + 1)
+    return tokens[at].text == "*"
 
 
 def _literal_value(child: PlanNode | Any) -> Any:
@@ -260,8 +279,8 @@ def _compile_node(
     taken = dollar | question
     param_by_name = {p.name: p for p in tmpl.parameters}
 
-    # ``SELECT *`` (or ``COUNT(DISTINCT *)``) would see an inlined template's
-    # own variables, which a sub-query hides; such a template keeps sub-queries.
+    # ``COUNT(DISTINCT *)`` would see an inlined template's own variables, which
+    # a sub-query hides; such a template keeps sub-queries.
     select_at = select_index(tokens, body_at)
     star = any(t.text == "*" for t in tokens[select_at + 1 : where_open(tokens, select_at)])
     inline = ctx.inline_flat and not star
@@ -269,10 +288,12 @@ def _compile_node(
     max_depth = depth
     replacements: dict[str, str] = {}
     inner_blocks: list[str] = []
+    labels = blank_node_labels(body)
     for name, child in node.inputs.items():
         if isinstance(child, PlanNode) and not child.is_literal:
             inner, child_depth = _compile_node(child, catalog, ctx, depth=depth + 1)
             max_depth = max(max_depth, child_depth)
+            inner = _own_labels(inner, labels, ctx)
             assert child.output is not None
             fresh = ctx.fresh(child.output, taken)
             taken.add(fresh)
@@ -297,7 +318,7 @@ def _compile_node(
 
     unfilled = {p.name for p in tmpl.parameters if p.name not in node.inputs}
     filled: list[Token] = []
-    for tok in _bound_is_true(body, dollar - unfilled):
+    for tok in bound_is_true(body, dollar - unfilled):
         if tok.is_blank:
             if tok.var_name not in replacements:
                 raise TemplateError(f"{tmpl.local_name}: blank {tok.text} is not filled")
@@ -337,37 +358,6 @@ def _always_bound(select: str, output: str) -> bool:
         elif tok.kind == "var" and brace == paren == 0 and tok.var_name == output:
             return True
     return False
-
-
-def _bound_is_true(tokens: list[Token], filled: set[str]) -> list[Token]:
-    """*tokens* with ``BOUND($v)`` written as ``(true)`` for each *filled* blank.
-
-    ``BOUND`` takes a variable, so it cannot hold the value of a filled blank.
-    A blank an inner template fills becomes a variable, but it counts as bound
-    all the same: were ``BOUND`` false where that variable has no value,
-    ``FILTER(!BOUND($v) || ?x = $v)`` would let every row through. The
-    parentheses are needed: ``FILTER BOUND($v)`` parses, ``FILTER true`` does not.
-    """
-    out: list[Token] = []
-    i = 0
-    while i < len(tokens):
-        if tokens[i].is_keyword("BOUND"):
-            open_at = significant(tokens, i + 1)
-            var_at = significant(tokens, open_at + 1)
-            close_at = significant(tokens, var_at + 1)
-            if (
-                close_at < len(tokens)
-                and tokens[open_at].kind == "lparen"
-                and tokens[var_at].is_blank
-                and tokens[var_at].var_name in filled
-                and tokens[close_at].kind == "rparen"
-            ):
-                out.append(Token("other", "(true)"))
-                i = close_at + 1
-                continue
-        out.append(tokens[i])
-        i += 1
-    return out
 
 
 #: Words that follow a flat query's WHERE group or start a form inlining could
@@ -422,6 +412,28 @@ def _inlined(
     text = render(renamed).strip()
     # The outer group's own patterns follow: end the inlined ones with a dot.
     return f"{text.removesuffix('.').rstrip()} ."
+
+
+def _own_labels(select: str, taken: set[str], ctx: _CompileContext) -> str:
+    """*select* with each blank-node label in *taken* renamed, and *taken* updated.
+
+    A label is one node throughout a query, and SPARQL allows it in one basic
+    graph pattern only, so two templates that both write ``_:b`` must not share it.
+    """
+    tokens = tokenize(select)
+    own = blank_node_labels(tokens)
+    names = {label: ctx.fresh(label, taken | own) for label in sorted(own & taken)}
+    taken |= own | set(names.values())
+    if not names:
+        return select
+    return render(
+        [
+            Token("word", f"_:{names[t.text[2:]]}")
+            if t.is_blank_node and t.text[2:] in names
+            else t
+            for t in tokens
+        ]
+    )
 
 
 def _join_first(tokens: list[Token], block: str) -> list[Token]:
