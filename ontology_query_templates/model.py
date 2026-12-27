@@ -156,6 +156,10 @@ class Plan:
         A step is ``{"use": ..., "inputs": {...}, "output": ...}`` and a value
         is ``{"value": ...}`` or the bare value. Any other key in either is an
         error, so a misspelled one is reported and not ignored.
+
+        An input may be named ``name`` or ``$name``, and an output ``item`` or
+        ``?item``: :func:`~ontology_query_templates.describe_templates` lists
+        them with the sign, and a model copies what it reads.
         """
         try:
             return cls(root=_node_from_dict(data))
@@ -169,6 +173,11 @@ def _refuse_unknown_keys(data: dict[Any, Any], known: set[str]) -> None:
         raise TemplateError(
             f"unknown key in plan node: {', '.join(unknown)}; expected {', '.join(sorted(known))}"
         )
+
+
+def _bare(name: Any, sign: str) -> Any:
+    """*name* without the *sign* a template's listing writes before it."""
+    return name[1:] if isinstance(name, str) and name.startswith(sign) else name
 
 
 def _node_from_dict(data: Any) -> PlanNode:
@@ -187,7 +196,10 @@ def _node_from_dict(data: Any) -> PlanNode:
     if not isinstance(raw_inputs, dict):
         raise TemplateError("plan 'inputs' must be an object")
     inputs: dict[str, PlanNode | Any] = {}
-    for key, child in raw_inputs.items():
+    for written, child in raw_inputs.items():
+        key = _bare(written, "$")
+        if key in inputs:
+            raise TemplateError(f"plan input '{key}' is given twice, with and without '$'")
         if isinstance(child, dict) and ("use" in child or "value" in child):
             inputs[key] = _node_from_dict(child)
         else:
@@ -195,5 +207,5 @@ def _node_from_dict(data: Any) -> PlanNode:
     return PlanNode(
         use=str(data["use"]),
         inputs=inputs,
-        output=data.get("output"),
+        output=_bare(data.get("output"), "?"),
     )

@@ -16,6 +16,7 @@ from ontology_query_templates import (
     TemplateCatalog,
     check_template,
     compile_plan,
+    describe_templates,
     load_templates,
     typecheck_plan,
 )
@@ -462,3 +463,24 @@ def test_compile_refuses_a_prefixes_argument_that_is_not_a_prefix_name() -> None
             TemplateCatalog(templates=(inline,)),
             prefixes={"d: <http://e/>\nBASE <http://e/b/>\nPREFIX e": "http://e/"},
         )
+
+
+def test_a_plan_written_with_the_names_in_the_listing_compiles() -> None:
+    catalog, ontology = _setup()
+    listing = describe_templates(catalog)
+    assert "$account:" in listing and "$name:" in listing and "?account:" in listing
+    inner = {"use": "accountByName", "inputs": {"$name": "Northwind"}, "output": "?account"}
+    listed = {"use": "accountContracts", "inputs": {"$account": inner}}
+    bare = {
+        "use": "accountContracts",
+        "inputs": {
+            "account": {
+                "use": "accountByName",
+                "inputs": {"name": "Northwind"},
+                "output": "account",
+            }
+        },
+    }
+    assert compile_plan(Plan.from_dict(listed), catalog, ontology=ontology) == compile_plan(
+        Plan.from_dict(bare), catalog, ontology=ontology
+    )

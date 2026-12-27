@@ -7,6 +7,9 @@
   namespace prefix". The compiled query uses the first prefix for both.
 - `check_template` accepts the empty prefix (`PREFIX : <...>`, `:name`). It
   used to refuse it with "prefix 'prefix:' is not declared".
+- `Plan.from_dict` accepts an input named `$name` and an output named `?item`,
+  as `describe_templates` lists them. A model that copied the sign had its plan
+  refused with "unknown input '$name'". An input given both ways is refused.
 
 ## 0.2.4 — 2026-12-27
 
