@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.2.4 — 2026-12-27
 
 Security fix:
 
@@ -18,7 +18,6 @@ Other changes. Some templates and plans that passed before are now refused.
 - `check_template` writes a value into each blank and parses the result. It
   now refuses a `sh:datatype` blank used as a predicate or a `GRAPH` name,
   which passed the check and then failed in `compile_plan`.
-Security fix:
 - A plan that fills a blank of a `SELECT *` template from another template is
   refused. The result had an extra column, such as `oqt1_account`. List the
   template's columns instead; a value given in the plan still works.
