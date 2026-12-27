@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.2.5 — 2026-12-27
 
 - Two prefixes may name one namespace, in one template or across the templates
   of a plan. `check_template` or `compile_plan` used to fail with "Unknown
