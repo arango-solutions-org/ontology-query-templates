@@ -17,6 +17,7 @@ from ontology_query_templates._sparql_text import (
     is_iri,
     is_prefix_name,
     matching_brace,
+    one_prefix_per_namespace,
     prologue,
     render,
     select_index,
@@ -87,6 +88,7 @@ def compile_plan(
 
     *prefixes* adds declarations to those the templates make in their query
     and with ``sh:prefixes``; one prefix bound to two namespaces is an error.
+    Two prefixes bound to one namespace are written as the first of them.
 
     *inline_flat* joins an inner template whose query is **flat** into the
     outer WHERE group directly, instead of as a sub-query: a plain projection
@@ -120,7 +122,7 @@ def compile_plan(
         ctx.declare(prefix, namespace, "the prefixes argument")
     ctx.inline_flat = inline_flat
     select, depth = _compile_node(plan.root, catalog, ctx, depth=1)
-    sparql = f"{_prefix_block(ctx.prefixes)}{select}\n"
+    sparql = one_prefix_per_namespace(f"{_prefix_block(ctx.prefixes)}{select}\n")
     try:
         tree = parseQuery(sparql)
     except Exception as exc:  # noqa: BLE001 — rdflib raises parse and bare errors

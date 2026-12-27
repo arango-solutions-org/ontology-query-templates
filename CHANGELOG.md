@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+- Two prefixes may name one namespace, in one template or across the templates
+  of a plan. `check_template` or `compile_plan` used to fail with "Unknown
+  namespace prefix". The compiled query uses the first prefix for both.
+- `check_template` accepts the empty prefix (`PREFIX : <...>`, `:name`). It
+  used to refuse it with "prefix 'prefix:' is not declared".
+
 ## 0.2.4 — 2026-12-27
 
 Security fix:

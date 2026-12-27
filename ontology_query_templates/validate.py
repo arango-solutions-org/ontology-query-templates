@@ -20,6 +20,7 @@ from ontology_query_templates._sparql_text import (
     is_iri,
     is_prefix_name,
     matching_brace,
+    one_prefix_per_namespace,
     prologue,
     render,
     select_index,
@@ -194,7 +195,8 @@ def _parse(template: QueryTemplate, declared: dict[str, str]) -> _Parsed:
     def visit(node: Any) -> None:
         if isinstance(node, CompValue):
             if node.name == "pname":
-                used.add(str(node.get("prefix") or ""))
+                # CompValue.get() returns the key itself when there is no value.
+                used.add(str(node["prefix"]) if "prefix" in node else "")
             _refuse_forbidden_form(name, node)
         elif isinstance(node, Variable):
             variables.add(str(node))
@@ -210,7 +212,10 @@ def _parse(template: QueryTemplate, declared: dict[str, str]) -> _Parsed:
             "(sh:declare) or a PREFIX line, or write full IRIs"
         )
     try:
-        algebra = translateQuery(tree).algebra
+        # The checks above read the template's own text; only rdflib's
+        # translation needs one prefix for each namespace.
+        plain = one_prefix_per_namespace(text)
+        algebra = translateQuery(tree if plain == text else parseQuery(plain)).algebra
     except Exception as exc:  # noqa: BLE001 — rdflib raises bare Exception here
         raise TemplateError(f"{name}: sh:select does not translate: {exc}") from exc
     projected = frozenset(str(v) for v in algebra.get("PV") or ())
@@ -322,7 +327,8 @@ def _check_filled(template: QueryTemplate, tokens: list[Token]) -> None:
             for tok in bound_is_true(tokens[body_at:], {param.name})
         ]
         try:
-            translateQuery(parseQuery(prefixes + render([*tokens[:body_at], *filled])))
+            query = prefixes + render([*tokens[:body_at], *filled])
+            translateQuery(parseQuery(one_prefix_per_namespace(query)))
         except Exception as exc:  # noqa: BLE001 — rdflib raises parse and bare errors
             kind = "a literal" if param.class_iri is None else "an IRI"
             raise TemplateError(
