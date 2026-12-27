@@ -193,6 +193,10 @@ whole, and joins each inner template as a sub-query that returns only its
 has no value for that column is dropped, so a missing value matches nothing.
 The compiled query is parsed before it is returned.
 
+An outer template that takes an inner one must list its columns: with
+`SELECT *` the variable that joins the two would be a column of the result, so
+`compile_plan` refuses it.
+
 A system that cannot run a sub-query everywhere — a federation that runs one
 only where the whole query reads one source — can pass `inline_flat=True`.
 An inner template whose query is flat then joins the outer group directly:
@@ -203,7 +207,7 @@ group, no `BIND`), and nothing follows the group (no `GROUP BY`, `HAVING`,
 its `output` column takes the name that fills the outer blank, so the answers
 are the sub-query's, row for row. An inner template that is not flat, one
 whose `output` column can be empty, or one nested in an outer template that
-projects `*`, stays a sub-query.
+counts `DISTINCT *`, stays a sub-query.
 
 Build the automatic per-class templates and describe them for a model prompt:
 

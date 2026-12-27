@@ -229,14 +229,11 @@ def test_an_inner_template_that_is_not_flat_stays_a_sub_query(select: str) -> No
     assert _selects(inline) == 3
 
 
-@pytest.mark.parametrize(
-    "projection", ["*", "(COUNT(DISTINCT *) AS ?n)"], ids=["star", "count-distinct-star"]
-)
-def test_an_outer_template_that_projects_a_star_keeps_the_sub_query(projection: str) -> None:
+def test_an_outer_template_that_counts_distinct_star_keeps_the_sub_query() -> None:
     # Its star would see the inlined template's own variables.
     outer = _t(
         "outer",
-        f"SELECT {projection} WHERE {{ ?c <https://example.org/onto#account> $acct }}",
+        "SELECT (COUNT(DISTINCT *) AS ?n) WHERE { ?c <https://example.org/onto#account> $acct }",
         _p("acct", class_iri=ACCOUNT),
     )
     plan = {

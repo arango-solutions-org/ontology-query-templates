@@ -1,5 +1,15 @@
 # Changelog
 
+## Unreleased
+
+- A plan that fills a blank of a `SELECT *` template from another template is
+  refused. The result had an extra column, such as `oqt1_account`. List the
+  template's columns instead; a value given in the plan still works.
+- Two templates in a plan that both use a blank-node label, such as `_:b`, no
+  longer share it. With `inline_flat=True` the two became one node, and rows
+  were lost; without it, the query was one that SPARQL does not allow.
+- A template that calls itself by its full IRI is refused, as it is by name.
+
 ## 0.2.3 — 2026-12-26
 
 First release on PyPI: `pip install ontology-query-templates`.
