@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- `check_template` writes a value into each blank and parses the result. It
+  now refuses a `sh:datatype` blank used as a predicate or a `GRAPH` name,
+  which passed the check and then failed in `compile_plan`.
+
 ## 0.2.3 — 2026-12-26
 
 First release on PyPI: `pip install ontology-query-templates`.
