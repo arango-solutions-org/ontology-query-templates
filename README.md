@@ -198,6 +198,10 @@ whole, and joins each inner template as a sub-query that returns only its
 has no value for that column is dropped, so a missing value matches nothing.
 The compiled query is parsed before it is returned.
 
+A plan may name an input `name` or `$name`, and an output `account` or
+`?account`: `describe_templates` lists them with the sign, so a model that
+copies the listing writes a plan that is accepted.
+
 A plan can nest templates three levels deep, and a template cannot be used
 inside itself. The inner template's `output` column must have the class or
 datatype the blank declares. With `ontology=`, a column of a subclass fits too

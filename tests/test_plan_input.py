@@ -41,6 +41,29 @@ def test_the_known_keys_are_read() -> None:
     assert b.value == 2
 
 
+def test_names_are_read_as_the_listing_writes_them() -> None:
+    """``describe_templates`` lists inputs as ``$name`` and columns as ``?item``."""
+    signed = {"$a": {"use": "u", "inputs": {"$b": "$5"}, "output": "?x"}, "$c": {"value": "?"}}
+    bare = {"a": {"use": "u", "inputs": {"b": "$5"}, "output": "x"}, "c": {"value": "?"}}
+    assert Plan.from_dict({"use": "t", "inputs": signed}) == Plan.from_dict(
+        {"use": "t", "inputs": bare}
+    )
+
+
+def test_only_the_sign_the_listing_writes_is_dropped() -> None:
+    plan = Plan.from_dict(
+        {"use": "t", "inputs": {"$$a": 1, "?b": {"use": "u", "output": "$x"}, 3: 1}}
+    )
+    assert set(plan.root.inputs) == {"$a", "?b", 3}
+    assert plan.root.inputs["?b"].output == "$x"
+
+
+@pytest.mark.parametrize("inputs", [{"a": 1, "$a": 2}, {"$a": 1, "a": 1}])
+def test_an_input_given_with_and_without_the_sign_is_refused(inputs: dict[str, int]) -> None:
+    with pytest.raises(TemplateError, match="input 'a' is given twice"):
+        Plan.from_dict({"use": "t", "inputs": inputs})
+
+
 @pytest.mark.parametrize("inputs", [[], "", 0, False, [1]])
 def test_inputs_must_be_an_object(inputs: object) -> None:
     with pytest.raises(TemplateError, match="'inputs' must be an object"):
