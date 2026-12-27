@@ -9,6 +9,7 @@ from rdflib import RDFS, Graph, URIRef
 from rdflib.plugins.sparql.algebra import translateQuery
 from rdflib.plugins.sparql.parser import parseQuery
 
+from ontology_query_templates._scope import bound_here, reaches_every_use
 from ontology_query_templates._sparql_text import (
     Token,
     blank_node_labels,
@@ -105,6 +106,10 @@ def compile_plan(
 
     An outer template that projects ``*`` cannot take an inner template: the
     variable that joins the two would become a column of the result.
+    A blank an inner template fills must be used where that value reaches: in
+    the outer WHERE group itself, or in a triple pattern of a nested group. A
+    plan that chains into a blank used elsewhere, such as a ``FILTER`` inside a
+    ``UNION`` branch, is refused; a value given in the plan works anywhere.
 
     The compiled query is parsed, and checked again for ``MINUS``,
     ``SERVICE``, ``VALUES`` and ``FROM``, before it is returned.
@@ -163,6 +168,7 @@ def _check_node(
                     f"{child_tmpl.local_name}; list the columns to fill ${name} from a template"
                 )
             _check_nested_fill(tmpl, param, child, child_tmpl, ontology)
+            _check_reach(tmpl, name, set(node.inputs))
         else:
             # A literal input: the same check compile_plan applies when it
             # writes the value, so a plan that type-checks also compiles.
@@ -218,6 +224,23 @@ def _selects_star(tmpl: QueryTemplate) -> bool:
     if tokens[at].is_keyword("DISTINCT") or tokens[at].is_keyword("REDUCED"):
         at = significant(tokens, at + 1)
     return tokens[at].text == "*"
+
+def _check_reach(tmpl: QueryTemplate, name: str, filled: set[str]) -> None:
+    """Raise if a value from an inner template would not reach a use of ``$name``."""
+    tokens = tokenize(tmpl.sparql)
+    _declared, _has_base, body_at = prologue(tokens)
+    body = _join_first(bound_is_true(tokens[body_at:], filled), bound_here(name))
+    try:
+        reached = reaches_every_use([*tokens[:body_at], *body], name)
+    except Exception as exc:  # noqa: BLE001 — rdflib raises parse and bare errors
+        raise TemplateError(f"{tmpl.local_name}: cannot check blank ${name}: {exc}") from exc
+    if not reached:
+        raise TemplateError(
+            f"{tmpl.local_name}: blank ${name} cannot be filled by another template; it is "
+            "used in a nested group, such as OPTIONAL, UNION or braces, that the other "
+            f"template's value does not reach. Use ${name} in the outer group, or in a "
+            "triple pattern of the nested group, or give the plan a value for it"
+        )
 
 
 def _literal_value(child: PlanNode | Any) -> Any:

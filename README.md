@@ -207,6 +207,15 @@ An outer template that takes an inner one must list its columns: with
 `SELECT *` the variable that joins the two would be a column of the result, so
 `compile_plan` refuses it.
 
+The inner template's value is known in the outer template's own WHERE group,
+not in a group nested inside it. Another template can therefore fill a blank
+only if every nested group (`OPTIONAL`, `UNION`, braces) that reads it in a
+`FILTER` or `BIND` also has it in a triple pattern of its own; a `FILTER`
+directly in an `OPTIONAL` of the outer group is fine as it is. An `OPTIONAL`
+inside a nested group cannot match on such a blank either. `compile_plan`
+refuses a plan that breaks this. A value given in the plan itself works
+anywhere.
+
 A system that cannot run a sub-query everywhere — a federation that runs one
 only where the whole query reads one source — can pass `inline_flat=True`.
 An inner template whose query is flat then joins the outer group directly:

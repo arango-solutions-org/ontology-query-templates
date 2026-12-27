@@ -2,11 +2,23 @@
 
 ## Unreleased
 
-- `describe_templates` puts a description or example that has line breaks on
-  one line. A line break could make one template look like two. Its docstring
-  no longer says the text holds no sample data: examples are their author's.
-- The README states the limits on a plan (three levels, no template inside
-  itself, `ontology=` for subclasses) and the blank names SHACL reserves.
+Security fix:
+
+- `compile_plan` and `typecheck_plan` refuse to fill a blank from another
+  template when the value would not reach every use of the blank: a `FILTER`
+  or `BIND` inside a nested group whose own patterns do not bind it, or an
+  `OPTIONAL` inside a nested group that matches on it. There the blank was a
+  free variable, so the query could lose rows or, under `NOT EXISTS`,
+  `OPTIONAL` or `COALESCE`, return rows the filter should have removed. A
+  value given in the plan itself was not affected. The README says where a
+  chained blank may be used.
+
+Other changes. Some templates and plans that passed before are now refused.
+
+- `check_template` writes a value into each blank and parses the result. It
+  now refuses a `sh:datatype` blank used as a predicate or a `GRAPH` name,
+  which passed the check and then failed in `compile_plan`.
+Security fix:
 - A plan that fills a blank of a `SELECT *` template from another template is
   refused. The result had an extra column, such as `oqt1_account`. List the
   template's columns instead; a value given in the plan still works.
@@ -14,9 +26,11 @@
   longer share it. With `inline_flat=True` the two became one node, and rows
   were lost; without it, the query was one that SPARQL does not allow.
 - A template that calls itself by its full IRI is refused, as it is by name.
-- `check_template` writes a value into each blank and parses the result. It
-  now refuses a `sh:datatype` blank used as a predicate or a `GRAPH` name,
-  which passed the check and then failed in `compile_plan`.
+- `describe_templates` puts a description or example that has line breaks on
+  one line. A line break could make one template look like two. Its docstring
+  no longer says the text holds no sample data: examples are their author's.
+- The README states the limits on a plan (three levels, no template inside
+  itself, `ontology=` for subclasses) and the blank names SHACL reserves.
 
 ## 0.2.3 — 2026-12-26
 
