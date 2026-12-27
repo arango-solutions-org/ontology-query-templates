@@ -9,7 +9,15 @@ import pytest
 from rdflib import Graph
 from rdflib.plugins.sparql import prepareQuery
 
-from ontology_query_templates import Plan, check_template, compile_plan, load_templates
+from ontology_query_templates import (
+    Plan,
+    check_template,
+    compile_plan,
+    load_templates,
+    typecheck_plan,
+)
+from ontology_query_templates.plan import _MAX_DEPTH
+from ontology_query_templates.validate import RESERVED_BLANK_NAMES
 
 README = Path(__file__).resolve().parent.parent / "README.md"
 FIXTURE = Path(__file__).resolve().parent / "fixtures" / "account_contracts.ttl"
@@ -50,3 +58,17 @@ def test_readme_python_examples_run(
     described = capsys.readouterr().out
     assert "accountByName" in described
     assert "usageToAccountViaAccountId" in described
+
+
+def test_readme_lists_the_reserved_blank_names() -> None:
+    text = README.read_text(encoding="utf-8")
+    listed = re.search(r"a name SHACL reserves:(.*?);", text, re.S)
+    assert listed is not None
+    assert set(re.findall(r"`(\w+)`", listed.group(1))) == RESERVED_BLANK_NAMES
+
+
+def test_readme_and_docstring_state_the_depth_limit() -> None:
+    words = {2: "two", 3: "three", 4: "four", 5: "five"}
+    text = README.read_text(encoding="utf-8")
+    assert f"nest templates {words[_MAX_DEPTH]} levels deep" in text
+    assert f"at most {words[_MAX_DEPTH]} templates deep" in (typecheck_plan.__doc__ or "")

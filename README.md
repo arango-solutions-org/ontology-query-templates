@@ -123,6 +123,8 @@ or parse a template: it puts the `sh:prefixes` declarations in front.
   every blank, which a value written into the query cannot be);
 - a blank declares both `sh:class` and `sh:datatype`, neither, or a name that
   is not a SPARQL variable name; or a `tq:returns` column is not projected;
+- a blank has a name SHACL reserves: `this`, `shapesGraph`, `currentShape`,
+  `path`, `PATH`, `value`, `message` or `failure`;
 - a blank stands alone as a `GROUP BY` or `ORDER BY` condition, where SPARQL
   does not take a value (`ORDER BY DESC($v)` and `HAVING(COUNT(?x) > $v)` are
   fine), or is listed in `tq:returns` (`SELECT *` returns it only until it is
@@ -143,7 +145,8 @@ or newline in a value cannot change the query.
 **Optional blanks.** A blank with `sh:optional true` may be left out of a
 plan; it is then an ordinary, unbound variable. `BOUND($name)` is true when
 the blank is filled, so `FILTER(!BOUND($status) || ?s = $status)` filters by
-status only when one is given.
+status only when one is given. Without the `BOUND` test, `FILTER(?s = $status)`
+matches nothing when the blank is left out.
 
 **Approval.** `QueryTemplate.approved` records whether a template may be used
 without a person reviewing it first. Automatic templates (`default_templates`)
@@ -193,6 +196,11 @@ whole, and joins each inner template as a sub-query that returns only its
 has no value for that column is dropped, so a missing value matches nothing.
 The compiled query is parsed before it is returned.
 
+A plan can nest templates three levels deep, and a template cannot be used
+inside itself. The inner template's `output` column must have the class or
+datatype the blank declares. With `ontology=`, a column of a subclass fits too
+(by `rdfs:subClassOf`); without it, only the same class does.
+
 A system that cannot run a sub-query everywhere — a federation that runs one
 only where the whole query reads one source — can pass `inline_flat=True`.
 An inner template whose query is flat then joins the outer group directly:
@@ -218,6 +226,10 @@ links = [KeyLink(C.Usage, C.accountId, C.Account, C.accountId)]  # optional; see
 catalog = default_templates(ontology, key_links=links)
 print(describe_templates(catalog))
 ```
+
+The description of a template includes its author's own text: the description
+and the example questions. Review templates from a source you do not trust
+before you put that text in a prompt.
 
 For each class the automatic templates are:
 

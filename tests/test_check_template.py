@@ -1,4 +1,4 @@
-"""check_template parses the query and applies D4's static rules (issue #1, items 2, 4, 5)."""
+"""check_template parses the query and applies the static rules (issue #1, items 2, 4, 5)."""
 
 from __future__ import annotations
 

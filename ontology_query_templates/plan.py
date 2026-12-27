@@ -5,7 +5,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import Any
 
-from rdflib import RDF, RDFS, Graph, URIRef
+from rdflib import RDFS, Graph, URIRef
 from rdflib.plugins.sparql.algebra import translateQuery
 from rdflib.plugins.sparql.parser import parseQuery
 
@@ -53,8 +53,9 @@ def typecheck_plan(
 ) -> None:
     """Raise :class:`TemplateError` if *plan* does not fit the catalog types.
 
-    *ontology* supplies ``rdfs:subClassOf`` for superclass fills; without it,
-    only exact class matches are accepted.
+    A blank takes an inner template's column of the same class or datatype, or,
+    given *ontology* with its ``rdfs:subClassOf`` triples, of a subclass. A plan
+    is at most three templates deep, and none is used inside itself.
     """
     _check_node(plan.root, catalog, ontology, depth=1, seen=set())
 
@@ -76,7 +77,7 @@ def compile_plan(
     the outer query's WHERE group as its first member. A literal input is
     checked against the blank's type and written as an RDF term
     (:func:`ontology_query_templates.fill.sparql_term`), so values are never
-    pasted in as raw text (D4). An optional blank left unfilled becomes an
+    pasted in as raw text. An optional blank left unfilled becomes an
     ordinary variable; any other ``$name`` left in the query is an error.
     ``BOUND($name)`` is true when the blank is filled, by a value or by an
     inner template, so a template can test whether an optional blank was given.
@@ -459,8 +460,6 @@ def _compatible_class(got: URIRef, want: URIRef, ontology: Graph | None) -> bool
         for parent in ontology.objects(cur, RDFS.subClassOf):
             if isinstance(parent, URIRef):
                 stack.append(parent)
-        # Also follow owl:equivalentClass lightly via identity only.
-        _ = RDF  # keep import used for typers; equivalence left to callers
     return False
 
 
