@@ -9,6 +9,9 @@
   longer share it. With `inline_flat=True` the two became one node, and rows
   were lost; without it, the query was one that SPARQL does not allow.
 - A template that calls itself by its full IRI is refused, as it is by name.
+- `check_template` writes a value into each blank and parses the result. It
+  now refuses a `sh:datatype` blank used as a predicate or a `GRAPH` name,
+  which passed the check and then failed in `compile_plan`.
 
 ## 0.2.3 — 2026-12-26
 

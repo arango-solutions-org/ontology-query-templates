@@ -187,6 +187,37 @@ def prologue(tokens: list[Token]) -> tuple[dict[str, str], bool, int]:
     return prefixes, has_base, i
 
 
+def bound_is_true(tokens: list[Token], filled: set[str]) -> list[Token]:
+    """*tokens* with ``BOUND($v)`` written as ``(true)`` for each *filled* blank.
+
+    ``BOUND`` takes a variable, so it cannot hold the value of a filled blank.
+    A blank an inner template fills becomes a variable, but it counts as bound
+    all the same: were ``BOUND`` false where that variable has no value,
+    ``FILTER(!BOUND($v) || ?x = $v)`` would let every row through. The
+    parentheses are needed: ``FILTER BOUND($v)`` parses, ``FILTER true`` does not.
+    """
+    out: list[Token] = []
+    i = 0
+    while i < len(tokens):
+        if tokens[i].is_keyword("BOUND"):
+            open_at = significant(tokens, i + 1)
+            var_at = significant(tokens, open_at + 1)
+            close_at = significant(tokens, var_at + 1)
+            if (
+                close_at < len(tokens)
+                and tokens[open_at].kind == "lparen"
+                and tokens[var_at].is_blank
+                and tokens[var_at].var_name in filled
+                and tokens[close_at].kind == "rparen"
+            ):
+                out.append(Token("other", "(true)"))
+                i = close_at + 1
+                continue
+        out.append(tokens[i])
+        i += 1
+    return out
+
+
 def select_index(tokens: list[Token], start: int = 0) -> int:
     """Index of the query's top-level ``SELECT`` keyword."""
     i = significant(tokens, start)

@@ -126,7 +126,9 @@ or parse a template: it puts the `sh:prefixes` declarations in front.
 - a blank stands alone as a `GROUP BY` or `ORDER BY` condition, where SPARQL
   does not take a value (`ORDER BY DESC($v)` and `HAVING(COUNT(?x) > $v)` are
   fine), or is listed in `tq:returns` (`SELECT *` returns it only until it is
-  filled).
+  filled);
+- a blank stands anywhere else its value cannot be written: a `sh:datatype`
+  blank as a predicate or a `GRAPH` name, where SPARQL takes no literal.
 
 **Values for blanks.** A `sh:class` blank takes an absolute IRI. A
 `sh:datatype` blank takes a literal of exactly that datatype: an rdflib
