@@ -16,10 +16,12 @@ from ontology_query_templates._sparql_text import (
     CODEPOINT_ESCAPE_RE,
     VARNAME_RE,
     Token,
+    bound_is_true,
     is_iri,
     is_prefix_name,
     matching_brace,
     prologue,
+    render,
     select_index,
     significant,
     sub_select_spans,
@@ -74,7 +76,9 @@ def check_template(template: QueryTemplate) -> None:
     is also written ``?name``, projected, renamed with ``AS`` or used inside a
     sub-query (SHACL 2017 Appendix A; a value written into the query cannot be
     returned by a sub-query). No blank stands alone as a ``GROUP BY`` or
-    ``ORDER BY`` condition, where SPARQL takes a variable but not a value.
+    ``ORDER BY`` condition, where SPARQL takes a variable but not a value, and
+    the query still parses with a value written in for each blank: a literal
+    cannot be a predicate or a ``GRAPH`` name.
     Every ``tq:returns`` column is projected, and none is a blank.
 
     This checks only what the SPARQL and the blanks show. Whether a data source
@@ -99,6 +103,7 @@ def check_template(template: QueryTemplate) -> None:
     except RecursionError as exc:
         raise TemplateError(f"{name}: sh:select is nested too deeply to parse") from exc
     _check_blanks(template, tokens, parsed)
+    _check_filled(template, tokens)
 
     ret_names = [r.var for r in template.returns]
     if len(ret_names) != len(set(ret_names)):
@@ -299,6 +304,31 @@ def _check_blanks(template: QueryTemplate, tokens: list[Token], parsed: _Parsed)
                     f"{name}: assigning to blank {tokens[after].text} with AS "
                     "is not allowed (SHACL 2017)"
                 )
+
+
+#: Stand-ins for a value: only its kind, IRI or literal, decides where it can go.
+_ANY_IRI = "<urn:ontology-query-templates:any>"
+_ANY_LITERAL = f'"any"^^{_ANY_IRI}'
+
+
+def _check_filled(template: QueryTemplate, tokens: list[Token]) -> None:
+    """Refuse a blank that stands where its kind of value cannot be written."""
+    _, _, body_at = prologue(tokens)
+    prefixes = "".join(f"PREFIX {p}: <{ns}>\n" for p, ns in template.prefixes)
+    for param in template.parameters:
+        value = _ANY_LITERAL if param.class_iri is None else _ANY_IRI
+        filled = [
+            Token("other", value) if tok.is_blank and tok.var_name == param.name else tok
+            for tok in bound_is_true(tokens[body_at:], {param.name})
+        ]
+        try:
+            translateQuery(parseQuery(prefixes + render([*tokens[:body_at], *filled])))
+        except Exception as exc:  # noqa: BLE001 — rdflib raises parse and bare errors
+            kind = "a literal" if param.class_iri is None else "an IRI"
+            raise TemplateError(
+                f"{template.local_name}: blank ${param.name} stands where SPARQL does not "
+                f"take {kind}, so the filled query does not parse: {exc}"
+            ) from exc
 
 
 def _check_modifiers(name: str, tokens: list[Token]) -> None:
