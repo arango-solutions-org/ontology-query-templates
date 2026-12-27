@@ -19,7 +19,12 @@ from rdflib.plugins.sparql.algebra import translateQuery
 from rdflib.plugins.sparql.parser import parseQuery
 from rdflib.plugins.sparql.parserutils import CompValue
 
-from ontology_query_templates._sparql_text import Token, render, significant
+from ontology_query_templates._sparql_text import (
+    Token,
+    one_prefix_per_namespace,
+    render,
+    significant,
+)
 
 #: The predicate of the triple that stands for "the value is bound here".
 _BOUND_HERE = URIRef("urn:ontology-query-templates:bound-here")
@@ -44,7 +49,8 @@ def reaches_every_use(tokens: list[Token], var: str) -> bool:
     WHERE group. Every row a group gives must bind the variable before an
     expression in that group reads it, or an ``OPTIONAL`` in it matches on it.
     """
-    query = translateQuery(parseQuery(render(_mark_exists(tokens, var))))
+    text = one_prefix_per_namespace(render(_mark_exists(tokens, var)))
+    query = translateQuery(parseQuery(text))
     try:
         _binds(query.algebra, Variable(var))
     except _OutOfScope:

@@ -54,6 +54,10 @@ _WORD_CHARS = (
     r"|[^\s{}()<>\"'#?$,;.\[\]=!&|*/+^@\\])"
 )
 
+#: The prefix of a prefixed name in a word. A minus sign or a number may be
+#: written right before it, and no prefix starts with one of those characters.
+_WORD_PREFIX_RE = re.compile(r"(?P<lead>[-0-9.]*)(?P<prefix>[^:]*):")
+
 _TOKEN_RE = re.compile(
     "|".join(
         (
@@ -185,6 +189,34 @@ def prologue(tokens: list[Token]) -> tuple[dict[str, str], bool, int]:
             continue
         break
     return prefixes, has_base, i
+
+
+def one_prefix_per_namespace(text: str) -> str:
+    """The query *text* with each namespace written with one prefix.
+
+    SPARQL lets two prefixes name one namespace; rdflib forgets all but the last
+    of them and then cannot read the others. Names keep the first prefix
+    declared. *text* comes back as it is when no namespace has two. It must not
+    hold a ``BASE``, which :func:`check_template` refuses.
+    """
+    tokens = tokenize(text)
+    declared, _has_base, body_at = prologue(tokens)
+    first: dict[str, str] = {}
+    for prefix, namespace in declared.items():
+        first.setdefault(namespace, prefix)
+    if len(first) == len(declared):
+        return text
+    out = [Token("other", f"PREFIX {p}: <{namespace}>\n") for namespace, p in first.items()]
+    for tok in tokens[body_at:]:
+        name = _WORD_PREFIX_RE.match(tok.text) if tok.kind == "word" else None
+        if name is None or name["prefix"] not in declared:
+            out.append(tok)
+            continue
+        if out[-1].kind == "var":
+            out.append(Token("ws", " "))  # ``?s:p`` must not become ``?sc:p``
+        prefix = first[declared[name["prefix"]]]
+        out.append(Token("word", f"{name['lead']}{prefix}:{tok.text[name.end():]}"))
+    return render(out)
 
 
 def bound_is_true(tokens: list[Token], filled: set[str]) -> list[Token]:

@@ -360,3 +360,14 @@ def test_a_sh_prefixes_name_that_is_not_a_prefix_name_is_refused() -> None:
 def test_a_blank_type_that_is_not_an_iri_is_refused(param: Parameter) -> None:
     with pytest.raises(TemplateError, match="is not an absolute IRI"):
         check_template(_tmpl("SELECT ?s WHERE { ?s <http://e/p> $v }", param))
+
+
+@pytest.mark.parametrize("in_select", [False, True])
+def test_the_empty_prefix_is_declared_like_any_other(in_select: bool) -> None:
+    query = "SELECT ?x WHERE { ?x :p ?o }"
+    if in_select:
+        check_template(_tmpl(f"PREFIX : <http://e/> {query}"))
+    else:
+        check_template(_tmpl(query, prefixes=(("", "http://e/"),)))
+    with pytest.raises(TemplateError, match="prefix ':' is not declared"):
+        check_template(_tmpl(query))
