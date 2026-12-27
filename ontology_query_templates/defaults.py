@@ -20,7 +20,7 @@ from ontology_query_templates.model import (
     ReturnColumn,
     TemplateCatalog,
 )
-from ontology_query_templates.namespace import TQ
+from ontology_query_templates.namespace import TQ, local_name
 
 logger = logging.getLogger(__name__)
 
@@ -93,7 +93,7 @@ def default_templates(
         if not writable("class", cls):
             continue
         wanted.add(cls)
-        local = _local_name(cls)
+        local = local_name(cls)
         data = [
             (prop, dt)
             for prop, dt in _datatype_properties(ontology, cls)
@@ -151,7 +151,7 @@ def _declared_classes(ontology: Graph) -> list[URIRef]:
 def _name_properties(props: list[tuple[URIRef, URIRef | None]]) -> list[URIRef]:
     """Those of a class's datatype properties whose local name ends in
     ``name``, in IRI order."""
-    return sorted((prop for prop, _ in props if _NAME.search(_local_name(prop))), key=str)
+    return sorted((prop for prop, _ in props if _NAME.search(local_name(prop))), key=str)
 
 
 _NAME = re.compile(r"name$", re.IGNORECASE)
@@ -160,7 +160,7 @@ _NAME = re.compile(r"name$", re.IGNORECASE)
 def _by_name(
     ns: URIRef, cls: URIRef, local: str, prop: URIRef, rng: URIRef | None, *, only: bool
 ) -> QueryTemplate:
-    prop_local = _local_name(prop)
+    prop_local = local_name(prop)
     suffix = "Name" if only else _cap(_camel(prop_local))
     iri = URIRef(str(ns) + f"{_camel(local)}By{suffix}")
     # "Ann" and "Ann"@en are different terms: compare the text of a tagged name.
@@ -174,7 +174,7 @@ def _by_name(
     )
     return QueryTemplate(
         iri=iri,
-        local_name=_local_name(iri),
+        local_name=local_name(iri),
         select=select,
         description=f"Find a {local} whose {prop_local} is the given text.",
         parameters=(Parameter(path=URIRef(str(ns) + "name"), name="name", datatype=XSD.string),),
@@ -199,7 +199,7 @@ def _details(
         )
         returns: tuple[ReturnColumn, ...] = (ReturnColumn(var="instance", class_iri=cls),)
     else:
-        names = _var_names([_local_name(p) for p, _ in props], taken={"item"})
+        names = _var_names([local_name(p) for p, _ in props], taken={"item"})
         projections = " ".join(f"?{n}" for n in names)
         triples = "\n".join(
             f"  OPTIONAL {{ $item {sparql_term(p)} ?{n} }}"
@@ -211,7 +211,7 @@ def _details(
         )
     return QueryTemplate(
         iri=iri,
-        local_name=_local_name(iri),
+        local_name=local_name(iri),
         select=select,
         description=f"Show details of a {local}.",
         parameters=(Parameter(path=URIRef(str(ns) + "item"), name="item", class_iri=cls),),
@@ -223,14 +223,14 @@ def _details(
 
 
 def _link(ns: URIRef, cls: URIRef, local: str, prop: URIRef, rng: URIRef | None) -> QueryTemplate:
-    prop_local = _local_name(prop)
+    prop_local = local_name(prop)
     prop_camel = _camel(prop_local)
     link_name = f"{_camel(local)}{prop_camel[:1].upper()}{prop_camel[1:]}"
     iri = URIRef(str(ns) + link_name)
     select = f"SELECT ?related WHERE {{\n  $item {sparql_term(prop)} ?related .\n}}"
     return QueryTemplate(
         iri=iri,
-        local_name=_local_name(iri),
+        local_name=local_name(iri),
         select=select,
         description=f"List {prop_local} linked from a {local}.",
         parameters=(Parameter(path=URIRef(str(ns) + "item"), name="item", class_iri=cls),),
@@ -243,14 +243,14 @@ def _link(ns: URIRef, cls: URIRef, local: str, prop: URIRef, rng: URIRef | None)
 
 def _inverse_link(ns: URIRef, cls: URIRef, local: str, prop: URIRef, rng: URIRef) -> QueryTemplate:
     """Given a ``rng``, list the ``cls`` whose ``prop`` points at it."""
-    prop_local = _local_name(prop)
-    rng_local = _local_name(rng)
+    prop_local = local_name(prop)
+    rng_local = local_name(rng)
     name = f"{_camel(rng_local)}From{_cap(_camel(local))}Via{_cap(_camel(prop_local))}"
     iri = URIRef(str(ns) + name)
     select = f"SELECT ?related WHERE {{\n  ?related {sparql_term(prop)} $item .\n}}"
     return QueryTemplate(
         iri=iri,
-        local_name=_local_name(iri),
+        local_name=local_name(iri),
         select=select,
         description=f"List the {local} whose {prop_local} is a given {rng_local}.",
         parameters=(Parameter(path=URIRef(str(ns) + "item"), name="item", class_iri=rng),),
@@ -263,10 +263,10 @@ def _inverse_link(ns: URIRef, cls: URIRef, local: str, prop: URIRef, rng: URIRef
 
 def _key_links(ns: URIRef, link: KeyLink) -> list[tuple[QueryTemplate, str]]:
     """The two templates a shared-key link gives, one each way."""
-    from_local = _local_name(link.from_class)
-    to_local = _local_name(link.to_class)
-    via = _cap(_camel(_local_name(link.from_property)))
-    keys = f"{_local_name(link.from_property)} = {_local_name(link.to_property)}"
+    from_local = local_name(link.from_class)
+    to_local = local_name(link.to_class)
+    via = _cap(_camel(local_name(link.from_property)))
+    keys = f"{local_name(link.from_property)} = {local_name(link.to_property)}"
     source = f"{link.from_class} {link.from_property} {link.to_class} {link.to_property}"
     forward = (
         f"{_camel(from_local)}To{_cap(_camel(to_local))}Via{via}",
@@ -297,7 +297,7 @@ def _key_links(ns: URIRef, link: KeyLink) -> list[tuple[QueryTemplate, str]]:
             (
                 QueryTemplate(
                     iri=iri,
-                    local_name=_local_name(iri),
+                    local_name=local_name(iri),
                     select=select,
                     description=description,
                     parameters=(
@@ -353,13 +353,6 @@ def _datatype_properties(ontology: Graph, cls: URIRef) -> list[tuple[URIRef, URI
         elif (prop, RDF.type, OWL.DatatypeProperty) in ontology:
             out.append((prop, rng_term if isinstance(rng_term, URIRef) else None))
     return out
-
-
-def _local_name(iri: URIRef) -> str:
-    text = str(iri)
-    if "#" in text:
-        return text.rsplit("#", 1)[-1]
-    return text.rstrip("/").rsplit("/", 1)[-1]
 
 
 def _var_names(locals_: list[str], *, taken: set[str]) -> list[str]:

@@ -13,7 +13,7 @@ from ontology_query_templates.model import (
     TemplateCatalog,
     TemplateError,
 )
-from ontology_query_templates.namespace import QUERY_TEMPLATE, RETURNS, TEMPLATE, VAR
+from ontology_query_templates.namespace import QUERY_TEMPLATE, RETURNS, TEMPLATE, VAR, local_name
 
 SKOS_EXAMPLE = URIRef("http://www.w3.org/2004/02/skos/core#example")
 
@@ -71,7 +71,7 @@ def _load_one(graph: Graph, iri: URIRef, for_class: URIRef | None) -> QueryTempl
     )
     return QueryTemplate(
         iri=iri,
-        local_name=_local_name(iri),
+        local_name=local_name(iri),
         select=select,
         description=description,
         parameters=parameters,
@@ -125,7 +125,7 @@ def _load_parameter(graph: Graph, node: Node) -> Parameter:
     )
     return Parameter(
         path=path,
-        name=_local_name(path),
+        name=local_name(path),
         class_iri=class_iri,
         datatype=datatype,
         optional=optional,
@@ -174,10 +174,3 @@ def _one_literal(graph: Graph, subject: Identifier, predicate: URIRef) -> str | 
     if not isinstance(value, Literal):
         raise TemplateError(f"{predicate} on {subject} must be a literal")
     return str(value)
-
-
-def _local_name(iri: URIRef) -> str:
-    text = str(iri)
-    if "#" in text:
-        return text.rsplit("#", 1)[-1]
-    return text.rstrip("/").rsplit("/", 1)[-1]

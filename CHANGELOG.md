@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- `describe_templates` puts a description or example that has line breaks on
+  one line. A line break could make one template look like two. Its docstring
+  no longer says the text holds no sample data: examples are their author's.
+- The README states the limits on a plan (three levels, no template inside
+  itself, `ontology=` for subclasses) and the blank names SHACL reserves.
 - A plan that fills a blank of a `SELECT *` template from another template is
   refused. The result had an extra column, such as `oqt1_account`. List the
   template's columns instead; a value given in the plan still works.

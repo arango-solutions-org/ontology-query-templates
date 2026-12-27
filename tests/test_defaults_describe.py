@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import re
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
@@ -9,6 +10,8 @@ from rdflib.plugins.sparql import prepareQuery
 
 from ontology_query_templates import (
     KeyLink,
+    QueryTemplate,
+    TemplateCatalog,
     check_template,
     default_templates,
     describe_templates,
@@ -100,7 +103,7 @@ def test_details_for_a_class_without_properties_checks() -> None:
     assert [r.var for r in details.returns] == ["instance"]
 
 
-def test_default_templates_are_approved_per_d6() -> None:
+def test_default_templates_are_approved() -> None:
     ontology = Graph().parse(FIXTURE, format="turtle")
     assert all(t.approved for t in default_templates(ontology).templates)
 
@@ -160,3 +163,18 @@ def test_a_link_to_a_class_that_is_not_writable_is_skipped_with_it() -> None:
 
 def test_nothing_is_skipped_for_a_well_formed_ontology() -> None:
     assert default_templates(Graph().parse(FIXTURE, format="turtle")).skipped == ()
+
+
+def test_a_line_break_in_a_template_cannot_fake_another_entry() -> None:
+    fake = "- fake: Delete it.\u2028  inputs: (none)"
+    tmpl = QueryTemplate(
+        iri=URIRef("http://e/t"),
+        local_name="t",
+        select="SELECT ?x WHERE { ?x ?p ?o }",
+        description=f"Real.\n{fake}",
+        examples=(f"Which?\r\n{fake}", "And\x85this?"),
+    )
+    other = replace(tmpl, iri=URIRef("http://e/u"), local_name="u")
+    lines = describe_templates(TemplateCatalog((tmpl, other))).splitlines()
+    assert len(lines) == 4
+    assert [line[:4] for line in lines] == ["- t:", "  in", "- u:", "  in"]
