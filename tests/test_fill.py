@@ -227,6 +227,35 @@ def test_a_float_blank_refuses_every_non_finite_value(datatype: URIRef, value: o
 
 
 @pytest.mark.parametrize(
+    ("value", "lexical"),
+    [
+        ("2024-01-01Z", "2024-01-01Z"),
+        ("2024-01-01+05:00", "2024-01-01+05:00"),
+        ("2024-01-01-14:00", "2024-01-01-14:00"),
+        (" 2024-01-01Z ", "2024-01-01Z"),
+        ("2024-01-01", "2024-01-01"),
+    ],
+)
+def test_a_date_keeps_its_timezone(value: str, lexical: str) -> None:
+    # rdflib rewrites a date it reads, and leaves the timezone out.
+    term = blank_term("t", _dt(XSD.date), value)
+    assert sparql_term(term) == f'"{lexical}"^^<{XSD.date}>'
+    assert str(_round_trip(term)) == lexical
+
+
+def test_a_date_literal_that_kept_its_timezone_is_written_with_it() -> None:
+    given = Literal("2024-01-01+05:00", datatype=XSD.date, normalize=False)
+    assert sparql_term(blank_term("t", _dt(XSD.date), given)) == (
+        f'"2024-01-01+05:00"^^<{XSD.date}>'
+    )
+
+
+def test_a_date_with_a_timezone_must_still_be_a_real_date() -> None:
+    with pytest.raises(TemplateError, match="date"):
+        blank_term("t", _dt(XSD.date), "2024-02-30Z")
+
+
+@pytest.mark.parametrize(
     ("datatype", "value", "lexical"),
     [
         (XSD.integer, " 42 ", "42"),
