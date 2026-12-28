@@ -144,6 +144,9 @@ else raises `TemplateError`. The form of a value for any other datatype
 written into the query as an RDF term, escaped, so a brace, quote, backslash
 or newline in a value cannot change the query.
 
+Pass a date that has a timezone (`2024-01-01+05:00`) as a string. rdflib drops
+the timezone when it builds a `Literal`, unless you give it `normalize=False`.
+
 **Optional blanks.** A blank with `sh:optional true` may be left out of a
 plan; it is then an ordinary, unbound variable. `BOUND($name)` is true when
 the blank is filled, so `FILTER(!BOUND($status) || ?s = $status)` filters by

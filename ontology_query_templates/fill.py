@@ -214,7 +214,13 @@ def _shown(value: Any) -> str:
 def _checked(want: str, lexical: str, datatype: URIRef) -> Literal:
     if not _lexical_ok(lexical, datatype):
         raise TemplateError(f"{want}; {lexical!r} is not a valid {datatype}")
-    lit = Literal(lexical.strip() if datatype in _LEXICAL else lexical, datatype=datatype)
+    lit = Literal(
+        lexical.strip() if datatype in _LEXICAL else lexical,
+        datatype=datatype,
+        # rdflib rewrites a value it reads. Python dates have no timezone, so
+        # "2024-01-01+05:00" would become "2024-01-01", a different value.
+        normalize=datatype != XSD.date,
+    )
     if lit.ill_typed:
         raise TemplateError(f"{want}; {lexical!r} is not a valid {datatype}")
     if isinstance(lit.value, float) and not math.isfinite(lit.value):

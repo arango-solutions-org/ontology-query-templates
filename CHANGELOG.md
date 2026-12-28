@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+- A string for an `xsd:date` blank keeps its timezone. `2024-01-01+05:00` was
+  written into the query as `2024-01-01`, with no error, so the query could
+  match the wrong rows. An rdflib `Literal` loses the timezone before this
+  library sees it, unless it is built with `normalize=False`.
+
 ## 0.2.5 — 2026-12-27
 
 - Two prefixes may name one namespace, in one template or across the templates
