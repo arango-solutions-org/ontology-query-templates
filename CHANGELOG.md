@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.2.6 — 2026-12-28
 
 - A string for an `xsd:date` blank keeps its timezone. `2024-01-01+05:00` was
   written into the query as `2024-01-01`, with no error, so the query could
